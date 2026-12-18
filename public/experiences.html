@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#06152b"><meta name="description" content="Choose a seasonal light show experience."><title>Light Show Experiences</title><link rel="stylesheet" href="/styles.css">
+<style>
+.directory{max-width:980px;margin:30px auto;padding:20px}.directory h1{text-align:center;color:#ffda72}.experience-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}.experience-link{display:block;padding:24px;border:1px solid #ffffff35;border-radius:18px;background:#0b2340;color:#fff;text-decoration:none;box-shadow:0 12px 30px #0004}.experience-link:hover{border-color:#ffda72;transform:translateY(-2px)}.experience-link h2{margin:0 0 8px;color:#ffda72}.experience-link p{margin:0;color:#d8e5f4}.directory-note{text-align:center;color:#b9cbe0}
+</style></head>
+<body><main class="directory"><header class="owner-header"><div class="brand-main">SEASONAL SHOWS</div><div class="brand-ribbon">CHOOSE YOUR EXPERIENCE</div></header><h1>Find the show you’re looking for</h1><p class="directory-note">Each experience has its own show menu and request availability.</p><section id="experienceList" class="experience-list"><p>Loading experiences…</p></section></main>
+<script>
+(async()=>{const root=document.getElementById('experienceList');try{const response=await fetch('/api/experiences');if(!response.ok)throw Error();const data=await response.json();const items=data.experiences||[];root.innerHTML=items.length?items.map(x=>{const host=(x.hosts||[])[0];return host?'<a class="experience-link" href="https://'+encodeURIComponent(host)+'"><h2>'+escapeHtml(x.name)+'</h2><p>'+escapeHtml(x.tagline||'Explore this experience')+'</p></a>':''}).join(''):'<p>No published experiences are available right now.</p>';}catch{root.innerHTML='<p>Experiences are temporarily unavailable. Please try again later.</p>';}function escapeHtml(v){return String(v||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}})();
+</script></body></html>
