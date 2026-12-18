@@ -343,6 +343,14 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList()});
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/archive') {
+        const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
+        if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
+        if(experience.id===defaultExperience.id)return json(res,400,{error:'The default experience cannot be archived.'});
+        if(state.queue.some(x=>(x.experienceId||defaultExperience.id)===experience.id))return json(res,409,{error:'This experience still has requests in the shared queue. Clear or complete those requests first.'});
+        experience.archived=true;experience.published=false;persistExperienceRegistry();delete experienceSettings[experience.id];persistExperienceSettings();
+        return json(res,200,{ok:true});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/publish') {
         const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
         if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
