@@ -38,6 +38,28 @@ For manual setup or non-macOS hosts, copy `.env.example` to `.env`, configure th
 
 Open http://localhost:8787 on the host computer. The owner dashboard is at /owner.html.
 
+## Desktop application (development builds)
+
+The desktop edition uses Electron and is being prepared for macOS and Windows. It runs the existing local server inside the app, stores each household's runtime data in the operating system's application-data folder, and binds to the local computer only by default.
+
+To run the desktop shell from a development checkout:
+
+```bash
+npm install
+npm run desktop:dev
+```
+
+To create installers:
+
+```bash
+npm run desktop:mac
+npm run desktop:windows
+```
+
+The first launch creates a private owner PIN and session secret in the app's user-data folder. Save the displayed PIN. A guided first-run setup for controller configuration, show mappings, and publishing checks is the next development milestone. Do not use a desktop build for live playback until that setup and the live-publishing safeguards are complete.
+
+Windows packaging is configured, but a Windows installer still requires validation on a Windows machine before public release. macOS signing/notarization and Windows code signing will also be addressed before broad distribution.
+
 ## Documentation
 
 - [Safe second-computer test installation](docs/TEST_INSTALL.md)
