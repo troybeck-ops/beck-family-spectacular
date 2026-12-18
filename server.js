@@ -624,15 +624,13 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         assertWebhookVaultHealthy();
         const body = await readBody(req, 4096);
         const password = String(body.password || '');
-        const files = {};
-        for (const file of ['queue.json','experiences.json','experience-settings.json','controllers.json','geofence.json']) {
-          const full = path.join(DATA_DIR, file);
-          if (fs.existsSync(full)) files[file] = fs.readFileSync(full);
-        }
-        files['experiences.json'] ||= Buffer.from(JSON.stringify({defaultExperience:experienceConfig.defaultExperience,experiences}, null, 2));
-        files['experience-settings.json'] ||= Buffer.from(JSON.stringify(experienceSettings, null, 2));
-        files['controllers.json'] ||= Buffer.from(JSON.stringify(controllers, null, 2));
-        files['queue.json'] ||= Buffer.from(JSON.stringify(state, null, 2));
+        const files = {
+          'queue.json':Buffer.from(JSON.stringify(state, null, 2)),
+          'experiences.json':Buffer.from(JSON.stringify({defaultExperience:experienceConfig.defaultExperience,experiences}, null, 2)),
+          'experience-settings.json':Buffer.from(JSON.stringify(experienceSettings, null, 2)),
+          'controllers.json':Buffer.from(JSON.stringify(controllers, null, 2)),
+          'geofence.json':Buffer.from(JSON.stringify(geofence, null, 2))
+        };
         files['webhook-credentials.json'] = Buffer.from(JSON.stringify(webhookVault, null, 2));
         if (fs.existsSync(USER_ARTWORK_DIR)) {
           const walk = (dir, prefix='artwork') => {
