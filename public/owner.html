@@ -13,8 +13,10 @@
 <label>New experience name<input id="newExperienceName" maxlength="80" placeholder="Thanksgiving Spectacular"></label>
 <label>URL ID<input id="newExperienceId" maxlength="60" placeholder="thanksgiving"></label>
 <label>Category<select id="newExperienceCategory"><option value="holiday">Holiday</option><option value="seasonal">Seasonal</option><option value="special">Special event</option><option value="custom">Custom</option></select></label>
+<label>Starting template<select id="newExperienceTemplate"><option value="blank">Blank Experience</option></select></label>
 <label>Hostname<input id="newExperienceHost" placeholder="thanksgiving.example.com"></label>
 </div>
+<p id="templateDescription" class="small-note">Choose a template to prefill branding and sample shows. You can customize everything after creation.</p>
 <button id="createExperienceButton" class="back-button" type="button">CREATE EXPERIENCE</button>
 <div class="editor-save-row"><span id="publishMessage" role="status"></span><button id="togglePublishButton" class="back-button" type="button">PUBLISH EXPERIENCE</button><button id="archiveExperienceButton" class="back-button danger" type="button">ARCHIVE</button></div>
 <p class="small-note">Creating a hostname here does not configure DNS or Cloudflare Tunnel routing. We will do that separately after local testing.</p>
