@@ -223,7 +223,7 @@ async function processQueue() {
     if (!item || item.status !== 'waiting') return;
     const experience = experiences.find(x => x.id === (item.experienceId || defaultExperience.id)) || defaultExperience;
     const show = experience.shows.find(x => x.id === item.showId);
-    const envName = show && show.webhookEnv;
+    const envName = item.webhookEnv || (show && show.webhookEnv);
     const token = envName && process.env[envName];
     if (!token) {
       item.status = 'error'; item.error = `Missing ${envName || 'show webhook'} in .env`;
@@ -281,7 +281,7 @@ const server = http.createServer(async (req,res)=>{
       if (recent.length >= REQUESTS_PER_DEVICE_PER_NIGHT) return json(res,429,{error:'You have reached tonight’s request limit. Thanks for joining us!'});
       if (recent.length && now-recent[recent.length-1] < COOLDOWN_MS) return json(res,429,{error:'Please wait two minutes before making another request.'});
       rate.set(key,[...recent,now]);
-      const item={id:crypto.randomUUID(),experienceId:experience.id,showId:show.id,title:show.title,durationSeconds:show.durationSeconds,durationLabel:show.durationLabel,requestedAt:new Date().toISOString(),status:'waiting'};
+      const item={id:crypto.randomUUID(),experienceId:experience.id,showId:show.id,webhookEnv:show.webhookEnv,title:show.title,durationSeconds:show.durationSeconds,durationLabel:show.durationLabel,requestedAt:new Date().toISOString(),status:'waiting'};
       state.queue.push(item); persist(); processQueue();
       return json(res,201,{ok:true,request:{id:item.id,title:item.title,durationLabel:item.durationLabel,position:state.queue.length},status:publicStatus(experience)});
     }
