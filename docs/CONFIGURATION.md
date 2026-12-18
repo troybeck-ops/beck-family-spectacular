@@ -1,0 +1,84 @@
+# Configuration reference
+
+This document explains the main settings in the repository and how to adapt them for another display.
+
+## Show catalog: config/shows.json
+
+The catalog is a JSON array. Each show entry contains:
+
+| Property | Meaning |
+| --- | --- |
+| id | Unique stable identifier used by the browser and server |
+| title | Public-facing show name |
+| subtitle | Short supporting text |
+| description | Description shown before a guest submits a request |
+| durationSeconds | Runtime in seconds; used for queue timing |
+| durationLabel | Human-readable runtime shown in the interface |
+| artwork | Image path relative to public/ |
+| webhookEnv | Exact environment-variable name containing this show's IllumiBot token |
+
+To add a show, create its IllumiBot trigger, add a unique object to the JSON array, add the matching environment variable to your private .env, and place the artwork under public/. Keep durationSeconds and durationLabel consistent. Validate JSON syntax before restarting the server.
+
+### Current sample catalog
+
+| Public title | Runtime | IllumiBot token variable |
+| --- | ---: | --- |
+| Christmas Everyday | 1:53 | WEBHOOK_CHRISTMAS_EVERYDAY |
+| Dominic the Donkey | 2:25 | WEBHOOK_DOMINIC_THE_DONKEY |
+| Santa's Workshop | 1:59 | WEBHOOK_SANTAS_WORKSHOP |
+| The Grinch | 1:48 | WEBHOOK_THE_GRINCH |
+| Santa Hockey | 0:57 | WEBHOOK_SANTA_HOCKEY |
+| The Grinch Strikes Back! | 1:49 | WEBHOOK_GRINCH_2 |
+| Silent Night | 3:48 | WEBHOOK_SILENT_NIGHT |
+| 12 Pains of Christmas | 3:41 | WEBHOOK_12_PAINS |
+| A Very Merry Wipeout! | 0:28 | WEBHOOK_MAN_FALLING |
+
+The final show intentionally uses the existing IllumiBot trigger variable WEBHOOK_MAN_FALLING even though its guest-facing title is “A Very Merry Wipeout!”. Do not rename that variable unless the matching server configuration is changed too.
+
+## Environment variables
+
+All private settings belong in .env in the project root. The repository includes .env.example as a placeholder template.
+
+| Variable | Default / requirement | Purpose |
+| --- | --- | --- |
+| ADMIN_PIN | Required for owner login | Private owner dashboard passcode |
+| SESSION_SECRET | Required; no default | HMAC secret used to sign owner session cookies |
+| PORT | 8787 | HTTP port for the Node.js application |
+| TIME_ZONE | America/Chicago | Time zone used for request hours |
+| REQUESTS_ALWAYS_OPEN | false | true bypasses the normal daily request window |
+| MAX_QUEUE | 10 | Maximum number of queued requests |
+| REQUESTS_PER_DEVICE_PER_NIGHT | 5 | Per-device request allowance in a rolling 24-hour window |
+| ILLUMIBOT_HOST | 10.0.0.174 | IllumiBot local network host; override for your installation |
+| ILLUMIBOT_PORT | 8843 | IllumiBot HTTPS port |
+| PLAYBACK_BUFFER_SECONDS | 15 | Additional time after show runtime before the queue advances |
+| WEBHOOK_* | One token per show | Individual IllumiBot trigger tokens |
+
+The same device must wait two minutes between requests. The request window is 4:45 PM through 10:00 PM in TIME_ZONE. The server rejects guest GPS readings whose reported accuracy is worse than 50 meters.
+
+## Geofence
+
+Set the home location in the owner dashboard while physically at the desired center point. The server accepts the location only when reported GPS accuracy is 50 meters or better.
+
+The radius can be set from 50 to 5,000 feet; the default is 300 feet. The home coordinates and radius are stored in data/geofence.json. The public status endpoint reveals whether a geofence is configured and its radius, but not the center coordinates.
+
+## Queue timing and recovery
+
+The server starts the IllumiBot trigger for the first waiting item. Once IllumiBot accepts the trigger, the server marks that item as playing and estimates its end time using:
+
+    configured durationSeconds + PLAYBACK_BUFFER_SECONDS
+
+There is no confirmed playback-complete callback in the current code. Tune the show runtime and buffer to your actual show. A failed trigger remains in error and blocks the queue until an owner retries it or removes it. Retry is available only when that failed item is at the front of the queue. If the server restarts during the trigger handshake, it marks a starting item as error rather than risking an automatic duplicate trigger; check IllumiBot before retrying.
+
+The queue and recent history are stored in data/queue.json. The server creates the data directory automatically. Runtime JSON files in data/ are excluded by .gitignore.
+
+## Security and deployment
+
+- Do not commit .env, data/*.json, IllumiBot tokens, tunnel credentials or home coordinates.
+- The server binds to 0.0.0.0 so it can be reached on the local network. Put it behind a trusted HTTPS tunnel or reverse proxy for public guest access.
+- Do not expose IllumiBot's local HTTPS trigger port publicly.
+- The current IllumiBot HTTPS client disables certificate validation. Keep that connection on a trusted local network.
+- Owner login is rate-limited to five incorrect attempts per IP during a 15-minute window; a lockout lasts 15 minutes.
+- Owner session cookies are HttpOnly and SameSite=Strict, expire after 12 hours, and are marked Secure when the request includes x-forwarded-proto: https.
+- Request rate tracking and login lockout tracking are in memory and reset on server restart.
+
+Review and test any changes in your own environment before opening the service to the public.
