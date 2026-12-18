@@ -132,7 +132,7 @@ function distanceMeters(aLat, aLon, bLat, bLon) {
 // A restart during the short trigger handshake is ambiguous; never fire it again automatically.
 for (const item of state.queue) { if (item.status === 'starting') { item.status = 'error'; item.error = 'Server restarted while the trigger was being sent. Check IllumiBot before retrying.'; } }
 function json(res, status, body, headers = {}) { res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'same-origin', ...headers }); res.end(JSON.stringify(body)); }
-function readBody(req) { return new Promise((resolve, reject) => { let s=''; req.on('data', c => { s += c; if (s.length > 8192) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
+function readBody(req) { return new Promise((resolve, reject) => { let s=''; req.on('data', c => { s += c; if (s.length > 32768) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
 function clientIp(req) { return req.socket.remoteAddress || 'unknown'; } // Do not trust forwarded headers unless a trusted proxy is explicitly configured.
 function hash(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
 function cookieMap(req) { return Object.fromEntries((req.headers.cookie || '').split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),decodeURIComponent(x.slice(i+1))];})); }
