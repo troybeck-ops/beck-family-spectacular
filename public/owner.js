@@ -95,6 +95,14 @@ $('togglePublishButton').onclick=async()=>{
  const published=!selectedExperience.published;
  const button=$('togglePublishButton');button.disabled=true;
  try{
+  if(published){
+   const readiness=await api('/api/admin/experience/readiness?experienceId='+encodeURIComponent(selectedExperience.id));
+   if(!readiness.ready){
+    $('publishMessage').textContent='Not ready to publish:\\n• '+readiness.blockers.join('\\n• ');
+    return;
+   }
+   if(readiness.warnings.length && !confirm('Publishing readiness warnings:\\n\\n• '+readiness.warnings.join('\\n• ')+'\\n\\nContinue publishing?'))return;
+  }
   const result=await api('/api/admin/experience/publish',{experienceId:selectedExperience.id,published});
   await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);
   $('publishMessage').textContent=published?'Published. DNS and tunnel routing must also be configured before the new hostname works publicly.':'Unpublished.';
