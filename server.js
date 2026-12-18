@@ -186,7 +186,7 @@ function experiencePublishReadiness(experience) {
     if (!Number.isInteger(duration) || duration < 1 || duration > 3600) add(label + ': set a duration between 1 and 3,600 seconds.');
 
     const envName = String(show.webhookEnv || '').trim();
-    if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(envName)) add(label + ': configure a valid WEBHOOK_ environment-variable mapping.');
+    if (!validWebhookEnvName(envName)) add(label + ': configure a valid webhook variable mapping (start with a letter; use letters, numbers or underscores).');
     else if (!webhookCredential(envName)) add(label + ': missing credential for ' + envName + '.');
 
     const artwork = String(show.artwork || '').trim();
