@@ -71,16 +71,43 @@ const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1
 function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const WEBHOOK_VAULT_FILE = path.join(DATA_DIR, 'webhooks.enc');
-function webhookVaultKey() {
+let webhookVaultNeedsMigration = false;
+const OS_WEBHOOK_VAULT_KEY = process.env.WEBHOOK_VAULT_KEY || '';
+function legacyWebhookVaultKey() {
   return crypto.createHmac('sha256', SESSION_SECRET).update('beck-family-spectacular:webhook-vault:v1').digest();
+}
+function webhookVaultKey() {
+  if (DESKTOP_MODE) {
+    const key = Buffer.from(OS_WEBHOOK_VAULT_KEY, 'base64');
+    if (key.length !== 32) {
+      const error = new Error('OS-protected webhook storage is unavailable. Restart the desktop app after checking your operating-system keychain.');
+      error.code = 'WEBHOOK_OS_STORAGE_UNAVAILABLE';
+      throw error;
+    }
+    return key;
+  }
+  return legacyWebhookVaultKey();
 }
 function readWebhookVault() {
   if (!fs.existsSync(WEBHOOK_VAULT_FILE)) return {};
   const envelope = JSON.parse(fs.readFileSync(WEBHOOK_VAULT_FILE, 'utf8'));
   if (envelope.version !== 1) throw new Error('Unsupported webhook vault format.');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', webhookVaultKey(), Buffer.from(envelope.iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
-  const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+  const decrypt = key => {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+  };
+  let clear;
+  if (DESKTOP_MODE) {
+    try { clear = decrypt(webhookVaultKey()); }
+    catch (primaryError) {
+      // Existing installations used a SESSION_SECRET-derived key. Read it once, then migrate only after a verified decrypt.
+      clear = decrypt(legacyWebhookVaultKey());
+      const legacyBackup = WEBHOOK_VAULT_FILE + '.legacy-backup';
+      if (!fs.existsSync(legacyBackup)) fs.copyFileSync(WEBHOOK_VAULT_FILE, legacyBackup, fs.constants.COPYFILE_EXCL);
+      webhookVaultNeedsMigration = true;
+    }
+  } else clear = decrypt(webhookVaultKey());
   const value = JSON.parse(clear.toString('utf8'));
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
@@ -88,6 +115,7 @@ let webhookVault = {};
 let webhookVaultHealthy = true;
 try {
   webhookVault = readWebhookVault();
+  if (webhookVaultNeedsMigration) persistWebhookVault();
 } catch (err) {
   webhookVaultHealthy = false;
   console.error('FATAL: webhook vault could not be opened. Credential changes are disabled to protect the existing vault:', err.message);
@@ -547,11 +575,12 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         const body=await readBody(req,16384), name=String(body.name||'').trim(), credential=String(body.credential||'').trim();
         if(!validWebhookEnvName(name))return json(res,400,{error:'Use a variable name beginning WEBHOOK_ with uppercase letters, numbers or underscores.'});
         if(!credential || credential.length>2048 || /[\\r\\n]/.test(credential))return json(res,400,{error:'Enter a valid webhook credential (maximum 2,048 characters, one line).'});
+        const previousCredential = webhookVault[name];
         try {
           assertWebhookVaultHealthy();
           webhookVault[name]=credential;persistWebhookVault();
         } catch (err) {
-          delete webhookVault[name];
+          if (previousCredential === undefined) delete webhookVault[name]; else webhookVault[name] = previousCredential;
           return json(res,503,{error:err.message,code:err.code||'WEBHOOK_VAULT_WRITE_FAILED'});
         }
         return json(res,200,{ok:true,name,configured:true});
