@@ -194,7 +194,7 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(`http://127.0.0.1:${serverPort}/`)) event.preventDefault();
   });
-  mainWindow.loadURL(localUrl('/'));
+  mainWindow.loadURL(localUrl('/owner.html'));
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
