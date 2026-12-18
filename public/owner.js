@@ -39,10 +39,25 @@ function collectShows(){
 }
 async function loadExperiences(){
  const data=await api('/api/admin/experiences');experienceData=data.experiences||[];
- $('experienceSelect').innerHTML=experienceData.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} — ${esc(x.tagline)}</option>`).join('');
+ $('experienceSelect').innerHTML=experienceData.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} — ${esc(x.tagline)}${x.published?'':' (DRAFT)'}</option>`).join('');
  if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
 }
 $('experienceSelect').onchange=()=>{const x=experienceData.find(x=>x.id===$('experienceSelect').value);if(x)fillExperience(x);};
+$('createExperienceButton').onclick=async()=>{
+ const name=$('newExperienceName').value.trim();
+ const id=$('newExperienceId').value.trim().toLowerCase();
+ const category=$('newExperienceCategory').value;
+ const host=$('newExperienceHost').value.trim().toLowerCase();
+ const button=$('createExperienceButton');button.disabled=true;
+ try{
+  const result=await api('/api/admin/experience/create',{name,id,category,host});
+  $('newExperienceName').value='';$('newExperienceId').value='';$('newExperienceHost').value='';
+  await loadExperiences();
+  $('experienceSelect').value=result.experience.id;fillExperience(result.experience);
+  $('editorMessage').textContent='Experience created as a draft. Add shows and branding, then publish it when ready.';
+ }catch(e){$('editorMessage').textContent=e.message;}
+ finally{button.disabled=false;}
+};
 $('addShowButton').onclick=()=>{const shows=collectShows();const n=shows.length+1;shows.push({id:'new-show-'+n,title:'New show',subtitle:'',description:'',durationSeconds:120,artwork:'/artwork/show-1.webp',webhookEnv:'WEBHOOK_NEW_SHOW'});renderShows(shows);};
 $('saveExperienceButton').onclick=async()=>{
  if(!selectedExperience)return;
