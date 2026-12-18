@@ -1,10 +1,65 @@
-const $=id=>document.getElementById(id);async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
-function render(d){$('loginPanel').hidden=true;$('dashboard').hidden=false;$('ownerStatus').textContent=d.activeShow?'NOW PLAYING: '+d.activeShow.title:d.paused?'Guest requests are PAUSED':d.acceptingRequests?'Guest requests are OPEN':'Outside request hours';$('pauseButton').textContent=d.paused?'RESUME REQUESTS':'PAUSE REQUESTS';$('geofenceStatus').textContent=d.geofenceEnabled?`Location boundary is set: guests must be within ${d.geofenceRadiusFeet} feet.`:'Location boundary is not set yet.';if(document.activeElement!==$('geofenceRadiusFeet'))$('geofenceRadiusFeet').value=d.geofenceRadiusFeet||300;$('adminQueue').innerHTML=d.queue.length?d.queue.map((x,i)=>`<div class="admin-row"><div><b>#${i+1} · ${x.title}</b><small>${x.durationLabel} · ${x.status.toUpperCase()} · ${new Date(x.requestedAt).toLocaleTimeString()}${x.error?' · '+x.error:''}</small></div>${x.status==='error'?`<button data-retry="${x.id}" class="back-button">RETRY</button>`:x.status==='playing'||x.status==='starting'?'<span>IN PROGRESS</span>':`<button data-remove="${x.id}" class="back-button danger">REMOVE</button>`}</div>`).join(''):'<p>No pending requests.</p>';document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{try{render(await api('/api/admin/remove/'+b.dataset.remove,{}));}catch(e){alert(e.message);}});document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=async()=>{try{await api('/api/admin/retry/'+b.dataset.retry,{});await refresh();}catch(e){alert(e.message);}});}
+const $=id=>document.getElementById(id);
+async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
+let experienceData=[];
+let selectedExperience=null;
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(d){
+ $('loginPanel').hidden=true;$('dashboard').hidden=false;
+ $('ownerStatus').textContent=d.activeShow?'NOW PLAYING: '+d.activeShow.title:d.paused?'Guest requests are PAUSED':d.acceptingRequests?'Guest requests are OPEN':'Outside request hours';
+ $('pauseButton').textContent=d.paused?'RESUME REQUESTS':'PAUSE REQUESTS';
+ $('geofenceStatus').textContent=d.geofenceEnabled?`Location boundary is set: guests must be within ${d.geofenceRadiusFeet} feet.`:'Location boundary is not set yet.';
+ if(document.activeElement!==$('geofenceRadiusFeet'))$('geofenceRadiusFeet').value=d.geofenceRadiusFeet||300;
+ $('adminQueue').innerHTML=d.queue.length?d.queue.map((x,i)=>`<div class="admin-row"><div><b>#${i+1} · ${esc(x.title)}</b><small>${esc(x.experienceName||'Christmas')} · ${esc(x.durationLabel)} · ${esc(x.status.toUpperCase())} · ${new Date(x.requestedAt).toLocaleTimeString()}${x.error?' · '+esc(x.error):''}</small></div>${x.status==='error'?`<button data-retry="${esc(x.id)}" class="back-button">RETRY</button>`:x.status==='playing'||x.status==='starting'?'<span>IN PROGRESS</span>':`<button data-remove="${esc(x.id)}" class="back-button danger">REMOVE</button>`}</div>`).join(''):'<p>No pending requests.</p>';
+ document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=async()=>{try{await api('/api/admin/remove/'+encodeURIComponent(b.dataset.remove),{});await refresh();}catch(e){alert(e.message);}});
+ document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=async()=>{try{await api('/api/admin/retry/'+encodeURIComponent(b.dataset.retry),{});await refresh();}catch(e){alert(e.message);}});
+}
 async function refresh(){try{render(await api('/api/admin/state'));}catch(e){if(e.message==='Owner sign-in required.'){$('dashboard').hidden=true;$('loginPanel').hidden=false;}else $('ownerStatus').textContent=e.message;}}
-$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';try{await api('/api/admin/login',{pin:$('pin').value});$('pin').value='';await refresh();}catch(err){$('loginError').textContent=err.message;}};
-$('setGeofenceButton').onclick=async()=>{const b=$('setGeofenceButton');if(!navigator.geolocation){alert('Location services are not available in this browser.');return;}b.disabled=true;b.textContent='GETTING GPS LOCATION…';navigator.geolocation.getCurrentPosition(async pos=>{try{await api('/api/admin/geofence/set',{latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy});await refresh();alert('Home location saved. The current guest radius is '+(await api('/api/admin/state')).geofenceRadiusFeet+' feet.');}catch(e){alert(e.message);}finally{b.disabled=false;b.textContent='UPDATE HOME LOCATION';}},err=>{alert(err.code===1?'Please allow location access for this owner page.':'Could not get an accurate GPS location. Try again outdoors.');b.disabled=false;b.textContent='SET THIS DEVICE AS HOME LOCATION';},{enableHighAccuracy:true,timeout:20000,maximumAge:0});};
-
+function fillExperience(x){
+ selectedExperience=x;
+ for(const [id,key] of [['editName','name'],['editTagline','tagline'],['editWelcome','welcomeMessage'],['editSection','sectionTitle'],['editBanner','touchBanner'],['editFooter','footerMessage'],['editMascotLeft','mascotLeft'],['editMascotRight','mascotRight']])$(id).value=x[key]||'';
+ $('editPrimary').value=x.theme?.primary||'#ffcf45';$('editBackground').value=x.theme?.background||'#06152b';$('editAccent').value=x.theme?.accent||'#a91e2b';
+ renderShows(x.shows||[]);
+ $('editorMessage').textContent='';
+}
+function renderShows(shows){
+ $('showEditorList').innerHTML=shows.map((s,i)=>`<article class="show-editor-card" data-show-index="${i}">
+ <div class="show-editor-heading"><b>Show ${i+1}</b><button class="back-button danger" type="button" data-delete-show="${i}">REMOVE</button></div>
+ <div class="editor-grid">
+ <label>Show title<input data-field="title" maxlength="80" value="${esc(s.title)}"></label><label>Show ID<input data-field="id" maxlength="60" value="${esc(s.id)}"></label>
+ <label>Duration (seconds)<input data-field="durationSeconds" type="number" min="1" max="3600" value="${Number(s.durationSeconds)||1}"></label><label>Subtitle<input data-field="subtitle" maxlength="100" value="${esc(s.subtitle)}"></label>
+ <label>Description<input data-field="description" maxlength="240" value="${esc(s.description)}"></label><label>Artwork path<input data-field="artwork" value="${esc(s.artwork)}" placeholder="/artwork/show-1.webp"></label>
+ <label>Webhook .env name<input data-field="webhookEnv" maxlength="80" value="${esc(s.webhookEnv)}"></label>
+ </div></article>`).join('')||'<p>No shows yet. Add your first show when you are ready.</p>';
+ document.querySelectorAll('[data-delete-show]').forEach(b=>b.onclick=()=>{const index=Number(b.dataset.deleteShow);const current=collectShows();current.splice(index,1);renderShows(current);});
+}
+function collectShows(){
+ return [...$('showEditorList').querySelectorAll('.show-editor-card')].map(card=>{
+  const obj={};card.querySelectorAll('[data-field]').forEach(input=>obj[input.dataset.field]=input.dataset.field==='durationSeconds'?Number(input.value):input.value.trim());return obj;
+ });
+}
+async function loadExperiences(){
+ const data=await api('/api/admin/experiences');experienceData=data.experiences||[];
+ $('experienceSelect').innerHTML=experienceData.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} — ${esc(x.tagline)}</option>`).join('');
+ if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
+}
+$('experienceSelect').onchange=()=>{const x=experienceData.find(x=>x.id===$('experienceSelect').value);if(x)fillExperience(x);};
+$('addShowButton').onclick=()=>{const shows=collectShows();const n=shows.length+1;shows.push({id:'new-show-'+n,title:'New show',subtitle:'',description:'',durationSeconds:120,artwork:'/artwork/show-1.webp',webhookEnv:'WEBHOOK_NEW_SHOW'});renderShows(shows);};
+$('saveExperienceButton').onclick=async()=>{
+ if(!selectedExperience)return;
+ const button=$('saveExperienceButton');button.disabled=true;$('editorMessage').textContent='Saving…';
+ const body={experienceId:selectedExperience.id};
+ for(const [id,key] of [['editName','name'],['editTagline','tagline'],['editWelcome','welcomeMessage'],['editSection','sectionTitle'],['editBanner','touchBanner'],['editFooter','footerMessage'],['editMascotLeft','mascotLeft'],['editMascotRight','mascotRight']])body[key]=$(id).value.trim();
+ body.theme={primary:$('editPrimary').value,background:$('editBackground').value,accent:$('editAccent').value};
+ body.shows=collectShows();
+ try{const saved=await api('/api/admin/experience/save',body);const index=experienceData.findIndex(x=>x.id===saved.experience.id);experienceData[index]=saved.experience;fillExperience(saved.experience);$('editorMessage').textContent='Saved. The guest page will use these settings immediately.';}
+ catch(e){$('editorMessage').textContent=e.message;}
+ finally{button.disabled=false;}
+};
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';try{await api('/api/admin/login',{pin:$('pin').value});$('pin').value='';await refresh();await loadExperiences();}catch(err){$('loginError').textContent=err.message;}};
+$('setGeofenceButton').onclick=async()=>{const b=$('setGeofenceButton');if(!navigator.geolocation){alert('Location services are not available in this browser.');return;}b.disabled=true;b.textContent='GETTING GPS LOCATION…';navigator.geolocation.getCurrentPosition(async pos=>{try{await api('/api/admin/geofence/set',{latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy});await refresh();alert('Home location saved.');}catch(e){alert(e.message);}finally{b.disabled=false;b.textContent='UPDATE HOME LOCATION';}},err=>{alert(err.code===1?'Please allow location access for this owner page.':'Could not get an accurate GPS location. Try again outdoors.');b.disabled=false;b.textContent='SET THIS DEVICE AS HOME LOCATION';},{enableHighAccuracy:true,timeout:20000,maximumAge:0});};
 $('saveGeofenceRadiusButton').onclick=async()=>{const b=$('saveGeofenceRadiusButton');b.disabled=true;try{const radiusFeet=Number($('geofenceRadiusFeet').value);const result=await api('/api/admin/geofence/radius',{radiusFeet});await refresh();alert('Guest request radius saved: '+result.geofenceRadiusFeet+' feet.');}catch(e){alert(e.message);}finally{b.disabled=false;}};
 $('pauseButton').onclick=async()=>{try{const paused=$('pauseButton').textContent.startsWith('PAUSE');await api(paused?'/api/admin/pause':'/api/admin/resume',{});await refresh();}catch(e){alert(e.message);}};
 $('clearButton').onclick=async()=>{if(!confirm('Remove every pending guest request?'))return;try{await api('/api/admin/clear',{});await refresh();}catch(e){alert(e.message);}};
-$('logoutButton').onclick=async()=>{await api('/api/admin/logout',{});$('dashboard').hidden=true;$('loginPanel').hidden=false;};refresh();setInterval(()=>{if(!$('dashboard').hidden)refresh();},8000);
+$('logoutButton').onclick=async()=>{await api('/api/admin/logout',{});$('dashboard').hidden=true;$('loginPanel').hidden=false;};
+refresh().then(async()=>{if(!$('dashboard').hidden)try{await loadExperiences();}catch(e){$('ownerStatus').textContent=e.message;}});
+setInterval(()=>{if(!$('dashboard').hidden)refresh();},8000);
