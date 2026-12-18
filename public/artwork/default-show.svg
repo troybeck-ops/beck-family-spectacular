@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+<title id="title">Show artwork placeholder</title><desc id="desc">Neutral placeholder for a show without uploaded artwork.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#24364b"/><stop offset="1" stop-color="#101b2a"/></linearGradient></defs>
+<rect width="640" height="420" rx="28" fill="url(#bg)"/>
+<circle cx="320" cy="170" r="82" fill="none" stroke="#9bb4cc" stroke-width="8" opacity=".7"/>
+<path d="M292 125v90l78-45z" fill="#dce8f4"/>
+<text x="320" y="320" fill="#dce8f4" font-family="Arial,sans-serif" font-size="26" text-anchor="middle" letter-spacing="4">SHOW PREVIEW</text>
+</svg>
