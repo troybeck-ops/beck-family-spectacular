@@ -13,12 +13,31 @@
 <label>New experience name<input id="newExperienceName" maxlength="80" placeholder="Thanksgiving Spectacular"></label>
 <label>URL ID<input id="newExperienceId" maxlength="60" placeholder="thanksgiving"></label>
 <label>Category<select id="newExperienceCategory"><option value="holiday">Holiday</option><option value="seasonal">Seasonal</option><option value="special">Special event</option><option value="custom">Custom</option></select></label>
-<label>Hostname<input id="newExperienceHost" placeholder="thanksgiving.becksfamilyspectacular.com"></label>
+<label>Hostname<input id="newExperienceHost" placeholder="thanksgiving.example.com"></label>
 </div>
 <button id="createExperienceButton" class="back-button" type="button">CREATE EXPERIENCE</button>
 <div class="editor-save-row"><span id="publishMessage" role="status"></span><button id="togglePublishButton" class="back-button" type="button">PUBLISH EXPERIENCE</button><button id="archiveExperienceButton" class="back-button danger" type="button">ARCHIVE</button></div>
 <p class="small-note">Creating a hostname here does not configure DNS or Cloudflare Tunnel routing. We will do that separately after local testing.</p>
 <label for="experienceSelect">Experience</label><select id="experienceSelect" class="owner-select"></select>
+<label>Assigned playback controller<select id="editController"><option value="default">Primary IllumiBot controller</option></select></label>
+<label>Hostnames (comma-separated)<input id="editHosts" placeholder="season.example.com, www.season.example.com"></label>
+<div class="editor-save-row"><button id="saveHostsButton" class="back-button" type="button">SAVE HOSTNAMES</button><button id="duplicateExperienceButton" class="back-button" type="button">DUPLICATE EXPERIENCE</button></div>
+<section class="owner-panel" style="margin:14px 0;padding:14px">
+<h3>Request availability</h3>
+<div class="editor-grid">
+<label>Availability mode<select id="availabilityMode"><option value="always">Always open</option><option value="scheduled">Scheduled weekly</option><option value="manual">Manual open / closed</option><option value="legacy">Legacy 4:45 PM–10 PM</option></select></label>
+<label>Time zone (IANA)<input id="availabilityTimezone" value="America/Chicago" placeholder="America/Chicago"></label>
+<label>Start date (optional)<input id="availabilityStartDate" type="date"></label>
+<label>End date (optional)<input id="availabilityEndDate" type="date"></label>
+<label><span>Manual mode switch</span><input id="manualOpen" type="checkbox"> Requests are open</label>
+</div>
+<p class="small-note">Scheduled mode uses local wall-clock time in the selected time zone, supports overnight windows and daylight-saving changes, and repeats on selected weekdays.</p>
+<div class="schedule-grid">
+<div class="schedule-day" data-schedule-day="sun"><label><input type="checkbox" data-schedule-enabled> Sunday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="mon"><label><input type="checkbox" data-schedule-enabled> Monday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="tue"><label><input type="checkbox" data-schedule-enabled> Tuesday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="wed"><label><input type="checkbox" data-schedule-enabled> Wednesday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="thu"><label><input type="checkbox" data-schedule-enabled> Thursday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="fri"><label><input type="checkbox" data-schedule-enabled> Friday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div><div class="schedule-day" data-schedule-day="sat"><label><input type="checkbox" data-schedule-enabled> Saturday</label><input type="time" data-schedule-start value="16:45"><span>to</span><input type="time" data-schedule-end value="22:00"></div>
+</div>
+<div class="editor-save-row"><span id="availabilityMessage" role="status"></span><button id="saveAvailabilityButton" class="back-button" type="button">SAVE AVAILABILITY</button></div>
+</section>
+<label for="archivedExperienceSelect">Archived experiences</label><div class="editor-save-row"><select id="archivedExperienceSelect" class="owner-select"></select><button id="restoreExperienceButton" class="back-button" type="button">RESTORE DRAFT</button></div>
 <div class="editor-grid">
 <label>Display name<input id="editName" maxlength="100"></label><label>Season / tagline<input id="editTagline" maxlength="100"></label>
 <label>Welcome message<input id="editWelcome" maxlength="240"></label><label>Show section heading<input id="editSection" maxlength="100"></label>
