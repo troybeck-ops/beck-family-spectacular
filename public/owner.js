@@ -76,6 +76,20 @@ function renderControllers(){
  $('controllerEditorList').innerHTML=controllerData.map((c,i)=>'<article class="show-editor-card" data-controller-index="'+i+'"><div class="editor-grid"><label>ID<input data-controller-field="id" value="'+esc(c.id)+'"></label><label>Name<input data-controller-field="name" value="'+esc(c.name)+'"></label><label>Host/IP<input data-controller-field="host" value="'+esc(c.host)+'"></label><label>HTTPS port<input data-controller-field="port" type="number" min="1" max="65535" value="'+Number(c.port)+'"></label></div></article>').join('');
 }
 function collectControllers(){return [...$('controllerEditorList').querySelectorAll('[data-controller-index]')].map(card=>{const c={};card.querySelectorAll('[data-controller-field]').forEach(i=>c[i.dataset.controllerField]=i.dataset.controllerField==='port'?Number(i.value):i.value.trim());return c;});}
+
+async function loadWebhooks(){
+ const result=await api('/api/admin/webhooks');
+ $('webhookList').innerHTML=(result.webhooks||[]).map(w=>'<div class="admin-row"><div><b>'+esc(w.name)+'</b><small>'+(w.configured?'Credential configured':'Credential missing')+' · '+esc(w.source)+'</small></div><button class="back-button danger" type="button" data-delete-webhook="'+esc(w.name)+'">REMOVE VAULT ENTRY</button></div>').join('')||'<p class="small-note">No webhook mappings found yet. Add a show and save its WEBHOOK_ mapping first.</p>';
+ document.querySelectorAll('[data-delete-webhook]').forEach(button=>button.onclick=async()=>{if(!confirm('Remove the saved credential for '+button.dataset.deleteWebhook+'?'))return;try{await api('/api/admin/webhooks/delete',{name:button.dataset.deleteWebhook});await loadWebhooks();$('webhookMessage').textContent='Vault entry removed.';}catch(e){$('webhookMessage').textContent=e.message;}});
+}
+$('saveWebhookButton').onclick=async()=>{
+ const name=$('webhookName').value.trim(),credential=$('webhookCredential').value;
+ const button=$('saveWebhookButton');button.disabled=true;
+ try{await api('/api/admin/webhooks/save',{name,credential});$('webhookCredential').value='';await loadWebhooks();$('webhookMessage').textContent='Credential encrypted and saved. The secret will not be displayed again.';}
+ catch(e){$('webhookMessage').textContent=e.message;}
+ finally{button.disabled=false;}
+};
+$('refreshWebhooksButton').onclick=async()=>{try{await loadWebhooks();$('webhookMessage').textContent='Webhook status refreshed.';}catch(e){$('webhookMessage').textContent=e.message;}};
 $('addControllerButton').onclick=()=>{const id=$('newControllerId').value.trim().toLowerCase(),name=$('newControllerName').value.trim(),host=$('newControllerHost').value.trim(),port=Number($('newControllerPort').value);if(!id||!name||!host||!port){$('controllerMessage').textContent='Complete all controller fields first.';return;}controllerData.push({id,name,host,port});renderControllers();$('editController').innerHTML=controllerData.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');$('newControllerId').value='';$('newControllerName').value='';$('newControllerHost').value='';$('controllerMessage').textContent='Controller added locally. Save controllers to persist.';};
 $('saveControllersButton').onclick=async()=>{try{const result=await api('/api/admin/controllers/save',{controllers:collectControllers()});controllerData=result.controllers;renderControllers();await loadExperiences();$('controllerMessage').textContent='Controllers saved.';}catch(e){$('controllerMessage').textContent=e.message;}};
 $('restoreExperienceButton').onclick=async()=>{const id=$('archivedExperienceSelect').value;if(!id)return;try{await api('/api/admin/experience/restore',{experienceId:id});await loadExperiences();$('editorMessage').textContent='Restored as an unpublished draft.';}catch(e){$('editorMessage').textContent=e.message;}};
@@ -144,5 +158,5 @@ $('saveGeofenceRadiusButton').onclick=async()=>{const b=$('saveGeofenceRadiusBut
 $('pauseButton').onclick=async()=>{try{const paused=$('pauseButton').textContent.startsWith('PAUSE');await api(paused?'/api/admin/pause':'/api/admin/resume',{});await refresh();}catch(e){alert(e.message);}};
 $('clearButton').onclick=async()=>{if(!confirm('Remove every pending guest request?'))return;try{await api('/api/admin/clear',{});await refresh();}catch(e){alert(e.message);}};
 $('logoutButton').onclick=async()=>{await api('/api/admin/logout',{});$('dashboard').hidden=true;$('loginPanel').hidden=false;};
-refresh().then(async()=>{if(!$('dashboard').hidden)try{await loadExperiences();}catch(e){$('ownerStatus').textContent=e.message;}});
+refresh().then(async()=>{if(!$('dashboard').hidden)try{await loadExperiences();await loadWebhooks();}catch(e){$('ownerStatus').textContent=e.message;}});
 setInterval(()=>{if(!$('dashboard').hidden)refresh();},8000);
