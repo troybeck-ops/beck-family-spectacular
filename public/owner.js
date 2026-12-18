@@ -63,6 +63,7 @@ async function loadExperiences(){
  $('newExperienceTemplate').innerHTML=templateData.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');
  const selectedTemplate=templateData.find(t=>t.id===$('newExperienceTemplate').value)||templateData.find(t=>t.id==='blank');
  $('templateDescription').textContent=selectedTemplate?.description||'Choose a starting template.';
+ if(selectedTemplate)$('newExperienceCategory').value=selectedTemplate.category;
  const controllerResult=await api('/api/admin/controllers');controllerData=controllerResult.controllers||[];
  $('editController').innerHTML=controllerData.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
  renderControllers();
