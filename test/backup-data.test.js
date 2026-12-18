@@ -5,7 +5,7 @@ const { validatePortableFiles, validateWebhookCredentials } = require('../lib/ba
 
 function base() {
   return {
-    'experiences.json': Buffer.from(JSON.stringify({ defaultExperience:'christmas', experiences:[] })),
+    'experiences.json': Buffer.from(JSON.stringify({ defaultExperience:'christmas', experiences:[{id:'christmas',hosts:[],shows:[]}] })),
     'experience-settings.json': Buffer.from('{}'),
     'controllers.json': Buffer.from('[{"id":"default"}]')
   };
