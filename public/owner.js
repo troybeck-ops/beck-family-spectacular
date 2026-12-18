@@ -48,7 +48,7 @@ function renderShows(shows){
  document.querySelectorAll('[data-upload-artwork]').forEach(button=>button.onclick=async()=>{
   const card=button.closest('.show-editor-card'),file=card.querySelector('[data-artwork-file]').files[0];if(!file)return alert('Choose an image first.');
   if(file.size>3*1024*1024)return alert('Artwork must be smaller than 3 MB.');
-  const reader=new FileReader();reader.onload=async()=>{button.disabled=true;try{const result=await api('/api/admin/artwork/upload',{mime:file.type,data:reader.result});card.querySelector('[data-field="artwork"]').value=result.artwork;button.textContent='UPLOADED';}catch(e){alert(e.message);}finally{button.disabled=false;}};reader.readAsDataURL(file);
+  const reader=new FileReader();reader.onload=async()=>{button.disabled=true;try{const result=await api('/api/admin/artwork/upload',{experienceId:selectedExperience?.id,mime:file.type,data:reader.result});card.querySelector('[data-field="artwork"]').value=result.artwork;button.textContent='UPLOADED';}catch(e){alert(e.message);}finally{button.disabled=false;}};reader.readAsDataURL(file);
  });
  document.querySelectorAll('[data-delete-show]').forEach(b=>b.onclick=()=>{const index=Number(b.dataset.deleteShow);const current=collectShows();current.splice(index,1);renderShows(current);});
 }
@@ -111,7 +111,7 @@ $('createExperienceButton').onclick=async()=>{
  }catch(e){$('editorMessage').textContent=e.message;}
  finally{button.disabled=false;}
 };
-$('addShowButton').onclick=()=>{const shows=collectShows();const n=shows.length+1;shows.push({id:'new-show-'+n,title:'New show',subtitle:'',description:'',durationSeconds:120,artwork:'/artwork/show-1.webp',webhookEnv:'WEBHOOK_NEW_SHOW'});renderShows(shows);};
+$('addShowButton').onclick=()=>{const shows=collectShows();const n=shows.length+1;shows.push({id:'new-show-'+n,title:'New show',subtitle:'',description:'',durationSeconds:120,artwork:'/artwork/default-show.svg',webhookEnv:'WEBHOOK_NEW_SHOW'});renderShows(shows);};
 $('saveExperienceButton').onclick=async()=>{
  if(!selectedExperience)return;
  const button=$('saveExperienceButton');button.disabled=true;$('editorMessage').textContent='Saving…';
