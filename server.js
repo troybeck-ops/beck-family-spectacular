@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
+const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = require('./lib/availability');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8787);
@@ -15,7 +16,11 @@ const experiences = experienceConfig.experiences.map(item => ({
 const defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
 function resolveExperience(req) {
   const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
-  return experiences.find(item => (item.hosts || []).some(host => String(host).toLowerCase() === hostname)) || defaultExperience;
+  return experiences.find(item => (item.hosts || []).some(host => String(host).toLowerCase() === hostname)) || null;
+}
+function isCentralHost(req) {
+  const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
+  return String(process.env.CENTRAL_HOSTS || '').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).includes(hostname);
 }
 const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'queue.json');
@@ -94,7 +99,7 @@ function persistExperienceSettings() {
 }
 function ownerExperienceList() {
   return experiences.filter(x => !x.archived).map(x => ({
-    id:x.id,category:x.category || 'holiday',hosts:x.hosts || [],published:x.published !== false,availabilityMode:x.availabilityMode || 'always',name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
+    id:x.id,category:x.category || 'holiday',hosts:x.hosts || [],published:x.published !== false,availabilityMode:x.availabilityMode || 'legacy',availability:normalizeAvailability(x.availability),manualOpen:x.manualOpen === true,controllerId:x.controllerId || 'default',name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
     sectionTitle:x.sectionTitle,touchBanner:x.touchBanner,footerMessage:x.footerMessage,
     mascotLeft:x.mascotLeft,mascotRight:x.mascotRight,theme:x.theme || {},
     shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv}))
@@ -171,9 +176,15 @@ function localMinutes() {
 }
 
 function requestWindowOpen(experience) {
-  if (experience?.availabilityMode === 'always' || process.env.REQUESTS_ALWAYS_OPEN === 'true') return true;
-  const minutes = localMinutes();
-  return minutes >= 1005 && minutes < 1320;
+  if (!experience) return false;
+  if (process.env.PLAYBACK_MODE === 'simulate' && process.env.TEST_REQUESTS_ALWAYS_OPEN === 'true') return true;
+  const mode = experience.availabilityMode || 'legacy';
+  if (mode === 'legacy') {
+    if (process.env.REQUESTS_ALWAYS_OPEN === 'true') return true;
+    const minutes = localMinutes();
+    return minutes >= 1005 && minutes < 1320;
+  }
+  return availabilityWindowOpen(experience, new Date());
 }
 
 function cleanQueue() { const cutoff = Date.now() - 24*60*60*1000; state.history = state.history.filter(x => Date.parse(x.requestedAt) > cutoff).slice(-100); }
@@ -189,6 +200,7 @@ function safeShows(experience) { return (experience?.shows || []).map(({id,title
 let playbackTimer = null;
 let workerBusy = false;
 function fireIllumiBotTrigger(token) {
+  if (process.env.PLAYBACK_MODE === 'simulate') return Promise.resolve({success:true,simulated:true});
   return new Promise((resolve, reject) => {
     const req = https.request({
       hostname: ILLUMIBOT_HOST,
@@ -275,8 +287,19 @@ const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url,'http://localhost');
   const experience = resolveExperience(req);
   try {
-    if (experience.published === false && ['/api/site','/api/shows','/api/status','/api/requests'].includes(url.pathname)) return json(res,404,{error:'This experience is not published yet.'});
-    if (req.method==='GET' && url.pathname==='/api/site') return json(res,200,{id:experience.id,name:experience.name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme || {}});
+    if (url.pathname === '/api/experiences' && req.method === 'GET') {
+      const list = experiences.filter(x=>!x.archived && x.published !== false).map(x=>({id:x.id,name:x.name,tagline:x.tagline,hosts:x.hosts||[],theme:x.theme||{},availabilityMode:x.availabilityMode||'legacy'}));
+      return json(res,200,{experiences:list});
+    }
+    if (url.pathname === '/experiences' && req.method === 'GET') { req.url='/experiences.html'; return serveStatic(req,res); }
+    if (!experience && !url.pathname.startsWith('/api/admin/') && url.pathname !== '/owner.html' && url.pathname !== '/owner.js' && url.pathname !== '/styles.css' && !url.pathname.startsWith('/artwork/')) {
+      if (url.pathname === '/' && isCentralHost(req)) { req.url='/experiences.html'; return serveStatic(req,res); }
+      if (url.pathname.startsWith('/api/')) return json(res,404,{error:'No experience is configured for this hostname.'});
+      return json(res,404,{error:'This hostname is not configured.'});
+    }
+    if (experience && experience.archived) return json(res,404,{error:'This experience is unavailable.'});
+    if (experience && experience.published === false && ['/api/site','/api/shows','/api/status','/api/requests'].includes(url.pathname)) return json(res,404,{error:'This experience is not published yet.'});
+    if (req.method==='GET' && url.pathname==='/api/site') return json(res,200,{id:experience.id,name:experience.name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme || {},availabilityMode:experience.availabilityMode||'legacy'});
     if (req.method==='GET' && url.pathname==='/api/shows') return json(res,200,{shows:safeShows(experience)});
     if (req.method==='GET' && url.pathname==='/api/status') return json(res,200,publicStatus(experience));
     if (req.method==='POST' && url.pathname==='/api/requests') {
@@ -342,7 +365,28 @@ const server = http.createServer(async (req,res)=>{
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
-      if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList()});
+      if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/restore') {
+        const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
+        if(!experience || !experience.archived)return json(res,404,{error:'Archived experience not found.'});
+        experience.archived=false;experience.published=false;persistExperienceRegistry();
+        return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/availability') {
+        const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
+        if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
+        const mode=String(body.availabilityMode||'');
+        if(!['always','scheduled','manual','legacy'].includes(mode))return json(res,400,{error:'Choose always, scheduled, manual, or legacy availability.'});
+        try {
+          const availability=normalizeAvailability(body.availability);
+          if(mode==='scheduled' && !Object.values(availability.weekly).some(w=>w.length))return json(res,400,{error:'Add at least one weekly schedule window.'});
+          if(body.manualOpen!==undefined && typeof body.manualOpen!=='boolean')throw new Error('Manual open must be true or false.');
+          experience.availabilityMode=mode;experience.availability=availability;
+          if(typeof body.manualOpen==='boolean')experience.manualOpen=body.manualOpen;
+          persistExperienceRegistry();
+          return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
+        } catch(err){return json(res,400,{error:err.message});}
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/archive') {
         const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
         if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
@@ -366,7 +410,7 @@ const server = http.createServer(async (req,res)=>{
         if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id) || experiences.some(x=>x.id===id)) return json(res,400,{error:'Choose a unique URL-friendly ID (2–60 lowercase letters, numbers or hyphens).'});
         if (!['holiday','seasonal','special','custom'].includes(category)) return json(res,400,{error:'Choose a valid experience category.'});
         if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host) || experiences.some(x=>(x.hosts||[]).some(h=>h.toLowerCase()===host))) return json(res,400,{error:'Enter a valid, unused hostname.'});
-        const experience = {id,category,hosts:[host],published:false,archived:false,availabilityMode:'always',name,tagline:name,welcomeMessage:'Choose a show and make a little magic!',sectionTitle:'Choose Your Show',touchBanner:'Tap a show to request it!',footerMessage:'Thanks for being part of the show!',mascotLeft:'✨',mascotRight:'✨',theme:{primary:'#ffcf45',background:'#06152b',accent:'#a91e2b'},shows:[]};
+        const experience = {id,category,hosts:[host],published:false,archived:false,availabilityMode:'always',availability:normalizeAvailability({timezone:TZ,weekly:{}}),manualOpen:true,controllerId:'default',name,tagline:name,welcomeMessage:'Choose a show and make a little magic!',sectionTitle:'Choose Your Show',touchBanner:'Tap a show to request it!',footerMessage:'Thanks for being part of the show!',mascotLeft:'✨',mascotRight:'✨',theme:{primary:'#ffcf45',background:'#06152b',accent:'#a91e2b'},shows:[]};
         experiences.push(experience);
         experienceSettings[id] = {name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme,shows:[]};
         persistExperienceRegistry(); persistExperienceSettings();
@@ -381,7 +425,7 @@ const server = http.createServer(async (req,res)=>{
         for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight','theme','shows']) experience[key] = result[key];
         return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
       }
-      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(),queue:state.queue.map(({id,experienceId,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,experienceId,experienceName:experiences.find(x=>x.id===experienceId)?.name || 'Christmas',showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
+      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(defaultExperience),controllers:[{id:'default',name:'Primary controller',type:'illumibot',mode:process.env.PLAYBACK_MODE||'live'}],queue:state.queue.map(({id,experienceId,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,experienceId,experienceName:experiences.find(x=>x.id===experienceId)?.name || 'Christmas',showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/set') { const body=await readBody(req); const latitude=Number(body.latitude), longitude=Number(body.longitude), accuracy=Number(body.accuracy); if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180) return json(res,400,{error:'A valid GPS location is required.'}); if(!Number.isFinite(accuracy)||accuracy > MAX_GPS_ACCURACY_METERS) return json(res,400,{error:'GPS accuracy must be 50 meters or better. Try again outdoors.'}); geofence={...(geofence||{}),latitude,longitude,radiusFeet:geofenceRadiusFeet(),updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceEnabled:true,geofenceRadiusFeet:geofenceRadiusFeet()}); }
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/radius') { const body=await readBody(req); const radiusFeet=Number(body.radiusFeet); if(!Number.isInteger(radiusFeet)||radiusFeet<MIN_GEOFENCE_RADIUS_FEET||radiusFeet>MAX_GEOFENCE_RADIUS_FEET) return json(res,400,{error:`Choose a whole-number radius from ${MIN_GEOFENCE_RADIUS_FEET} to ${MAX_GEOFENCE_RADIUS_FEET} feet.`}); geofence={...(geofence||{}),radiusFeet,updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceRadiusFeet:radiusFeet,geofenceEnabled:Number.isFinite(geofence.latitude)&&Number.isFinite(geofence.longitude)}); }
       if (req.method==='POST' && url.pathname==='/api/admin/pause') { state.paused=true; persist(); return json(res,200,{ok:true,...publicStatus()}); }
