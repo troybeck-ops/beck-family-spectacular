@@ -75,6 +75,7 @@ async function startLocalServer() {
       DESKTOP_APP: 'true',
       APP_DATA_DIR: userDataPath,
       PORT: String(serverPort),
+      PLAYBACK_MODE: 'simulate',
       ADMIN_PIN: config.adminPin,
       SESSION_SECRET: config.sessionSecret
     }
