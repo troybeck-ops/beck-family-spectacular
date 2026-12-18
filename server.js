@@ -158,7 +158,7 @@ function experiencePublishReadiness(experience) {
     else if (!String(process.env[envName] || '').trim()) add(label + ': missing credential for ' + envName + '.');
 
     const artwork = String(show.artwork || '').trim();
-    if (!/^\\/artwork\\/(?:[a-z0-9][a-z0-9-]{1,59}\\/)?[a-zA-Z0-9._-]+\\.(svg|webp|png|jpg|jpeg)$/i.test(artwork)) {
+    if (!/^\/artwork\/(?:[a-z0-9][a-z0-9-]{1,59}\/)?[a-zA-Z0-9._-]+\.(svg|webp|png|jpg|jpeg)$/i.test(artwork)) {
       add(label + ': choose valid artwork under /artwork/.');
     } else {
       const relative = artwork.slice('/artwork/'.length);
