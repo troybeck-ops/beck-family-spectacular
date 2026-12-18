@@ -83,8 +83,22 @@ function readWebhookVault() {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 let webhookVault = {};
-try { webhookVault = readWebhookVault(); } catch (err) { console.error('Webhook vault could not be opened:', err.message); }
+let webhookVaultHealthy = true;
+try {
+  webhookVault = readWebhookVault();
+} catch (err) {
+  webhookVaultHealthy = false;
+  console.error('FATAL: webhook vault could not be opened. Credential changes are disabled to protect the existing vault:', err.message);
+}
+function assertWebhookVaultHealthy() {
+  if (!webhookVaultHealthy) {
+    const error = new Error('The encrypted webhook vault could not be opened. No credential changes are allowed because saving could destroy the existing credentials. Restore the original desktop configuration or a known-good backup first.');
+    error.code = 'WEBHOOK_VAULT_UNAVAILABLE';
+    throw error;
+  }
+}
 function persistWebhookVault() {
+  assertWebhookVaultHealthy();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', webhookVaultKey(), iv);
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(webhookVault), 'utf8'), cipher.final()]);
@@ -531,13 +545,24 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         const body=await readBody(req,16384), name=String(body.name||'').trim(), credential=String(body.credential||'').trim();
         if(!validWebhookEnvName(name))return json(res,400,{error:'Use a variable name beginning WEBHOOK_ with uppercase letters, numbers or underscores.'});
         if(!credential || credential.length>2048 || /[\\r\\n]/.test(credential))return json(res,400,{error:'Enter a valid webhook credential (maximum 2,048 characters, one line).'});
-        webhookVault[name]=credential;persistWebhookVault();
+        try {
+          assertWebhookVaultHealthy();
+          webhookVault[name]=credential;persistWebhookVault();
+        } catch (err) {
+          delete webhookVault[name];
+          return json(res,503,{error:err.message,code:err.code||'WEBHOOK_VAULT_WRITE_FAILED'});
+        }
         return json(res,200,{ok:true,name,configured:true});
       }
       if (req.method==='POST' && url.pathname==='/api/admin/webhooks/delete') {
         const body=await readBody(req), name=String(body.name||'').trim();
         if(!validWebhookEnvName(name))return json(res,400,{error:'Invalid webhook variable name.'});
-        delete webhookVault[name];persistWebhookVault();
+        try {
+          assertWebhookVaultHealthy();
+          delete webhookVault[name];persistWebhookVault();
+        } catch (err) {
+          return json(res,503,{error:err.message,code:err.code||'WEBHOOK_VAULT_WRITE_FAILED'});
+        }
         return json(res,200,{ok:true,name,configured:!!String(process.env[name]||'').trim()});
       }
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
