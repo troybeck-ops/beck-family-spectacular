@@ -17,4 +17,5 @@ jobs:
       - run: node --check public/app.js
       - run: node --check public/experiences.js
       - run: node --check lib/availability.js
+      - run: bash -n scripts/setup-test.sh
       - run: npm test
