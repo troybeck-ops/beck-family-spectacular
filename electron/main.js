@@ -26,11 +26,14 @@ function loadOrCreateDesktopConfig(userDataPath) {
   if (fs.existsSync(configPath)) {
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     if (!config.adminPin || !config.sessionSecret) throw new Error('Desktop configuration is incomplete.');
-    return { config, firstRun: false };
+    return { config, firstRun: config.setupComplete !== true };
   }
   const config = {
     adminPin: crypto.randomInt(10000000, 100000000).toString(),
     sessionSecret: crypto.randomBytes(48).toString('hex'),
+    installationName: 'My Light Show',
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago',
+    setupComplete: false,
     createdAt: new Date().toISOString()
   };
   const temporaryPath = configPath + '.tmp';
@@ -77,7 +80,8 @@ async function startLocalServer() {
       PORT: String(serverPort),
       PLAYBACK_MODE: 'simulate',
       ADMIN_PIN: config.adminPin,
-      SESSION_SECRET: config.sessionSecret
+      SESSION_SECRET: config.sessionSecret,
+      TIME_ZONE: config.timeZone || 'America/Chicago'
     }
   });
   serverProcess.on('exit', code => {
@@ -87,6 +91,71 @@ async function startLocalServer() {
   });
   await waitForServer(serverPort, serverProcess);
   return { firstRun, adminPin: config.adminPin };
+}
+
+
+function saveDesktopConfig(config) {
+  const configPath = path.join(app.getPath('userData'), 'desktop-config.json');
+  const temporaryPath = configPath + '.tmp';
+  fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2), { mode: 0o600 });
+  fs.renameSync(temporaryPath, configPath);
+  try { fs.chmodSync(configPath, 0o600); } catch {}
+}
+
+function showSetupWizard(config) {
+  return new Promise(resolve => {
+    if (!mainWindow) return resolve(false);
+    const wizard = new BrowserWindow({
+      parent: mainWindow,
+      modal: true,
+      width: 560,
+      height: 590,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      title: 'Welcome — Initial Setup',
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    let completed = false;
+    wizard.on('closed', () => resolve(completed));
+    wizard.webContents.on('will-navigate', (event, url) => {
+      let parsed;
+      try { parsed = new URL(url); } catch { return; }
+      if (parsed.hostname !== 'setup.local') return;
+      event.preventDefault();
+      if (parsed.pathname !== '/complete') return;
+      const installationName = (parsed.searchParams.get('name') || '').trim();
+      const timeZone = parsed.searchParams.get('timezone') || '';
+      const pinConfirmed = parsed.searchParams.get('pin') === 'yes';
+      try { new Intl.DateTimeFormat('en-US', { timeZone }).format(); } catch { return; }
+      if (!installationName || installationName.length > 80 || !pinConfirmed) return;
+      config.installationName = installationName;
+      config.timeZone = timeZone;
+      config.setupComplete = true;
+      config.setupCompletedAt = new Date().toISOString();
+      saveDesktopConfig(config);
+      completed = true;
+      wizard.close();
+      if (mainWindow) mainWindow.setTitle(installationName);
+      resolve(true);
+    });
+    const currentZone = config.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+    *{box-sizing:border-box}body{font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#f4f7fb;color:#172033;margin:0;padding:28px}
+    h1{font-size:25px;margin:0 0 8px}h2{font-size:16px;margin:24px 0 8px;color:#175cd3}p{line-height:1.5;color:#536176}
+    label{display:block;font-weight:600;margin:16px 0 6px}input,select{width:100%;padding:11px;border:1px solid #b8c2d0;border-radius:7px;background:white;font-size:14px}
+    .note{background:#eaf1fb;padding:12px;border-radius:8px;font-size:13px}.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;line-height:1.4}.check input{width:auto;margin-top:3px}
+    button{margin-top:24px;width:100%;padding:12px;border:0;border-radius:7px;background:#175cd3;color:white;font-weight:700;font-size:14px;cursor:pointer}
+    </style></head><body><h1>Welcome to Beck Family Spectacular</h1><p>Let's prepare your installation. You can change these details later.</p>
+    <h2>1. Name your installation</h2><label for="name">Installation name</label><input id="name" maxlength="80" required value="${String(config.installationName || 'My Light Show').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}" placeholder="The Beck Family Spectacular">
+    <h2>2. Local time zone</h2><label for="timezone">Time zone</label><select id="timezone"><option value="${currentZone}">${currentZone}</option><option value="America/Chicago">Central — America/Chicago</option><option value="America/New_York">Eastern — America/New_York</option><option value="America/Denver">Mountain — America/Denver</option><option value="America/Los_Angeles">Pacific — America/Los_Angeles</option><option value="America/Phoenix">Arizona — America/Phoenix</option><option value="Europe/London">London — Europe/London</option><option value="Australia/Sydney">Sydney — Australia/Sydney</option></select>
+    <h2>3. Confirm owner access and safe mode</h2><div class="note">Your owner PIN was shown when the app was first opened. Keep it private. This initial desktop version remains in simulation mode and will not trigger a physical light controller.</div>
+    <label class="check"><input id="pin" type="checkbox"> I have saved my owner PIN and understand playback is currently simulation-only.</label>
+    <button id="finish">SAVE SETUP AND OPEN DASHBOARD</button>
+    <script>document.getElementById('finish').addEventListener('click',()=>{const name=document.getElementById('name').value.trim();const timezone=document.getElementById('timezone').value;if(!name||!document.getElementById('pin').checked){alert('Enter an installation name and confirm your PIN and simulation mode.');return;}location.href='https://setup.local/complete?name='+encodeURIComponent(name)+'&timezone='+encodeURIComponent(timezone)+'&pin=yes';});</script>
+    </body></html>`;
+    wizard.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  });
 }
 
 function localUrl(page = '/') {
