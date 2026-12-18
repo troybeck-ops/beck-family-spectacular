@@ -1,0 +1,47 @@
+{
+  "defaultExperience": "christmas",
+  "experiences": [
+    {
+      "id": "christmas",
+      "name": "Beck Family",
+      "tagline": "Christmas Spectacular",
+      "hosts": [
+        "requests.becksfamilyspectacular.com",
+        "localhost",
+        "127.0.0.1"
+      ],
+      "showsFile": "config/shows.json",
+      "welcomeMessage": "Pick a Christmas show and add a little magic to the neighborhood!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🎄 TAP A SHOW TO REQUEST IT! 🎄",
+      "footerMessage": "✦ MERRY CHRISTMAS FROM OUR FAMILY TO YOURS! ✦",
+      "mascotLeft": "🧝",
+      "mascotRight": "🎅",
+      "theme": {
+        "primary": "#ffcf45",
+        "background": "#06152b",
+        "accent": "#a91e2b"
+      }
+    },
+    {
+      "id": "halloween",
+      "name": "Becks Family",
+      "tagline": "Halloween Spectacular",
+      "hosts": [
+        "halloween.becksfamilyspectacular.com"
+      ],
+      "showsFile": "config/halloween-shows.json",
+      "welcomeMessage": "Pick a Halloween show and add a little spooky magic!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🎃 TAP A SHOW TO REQUEST IT! 🎃",
+      "footerMessage": "✦ HAPPY HALLOWEEN FROM OUR FAMILY TO YOURS! ✦",
+      "mascotLeft": "👻",
+      "mascotRight": "🦇",
+      "theme": {
+        "primary": "#ff8a24",
+        "background": "#160b24",
+        "accent": "#6b2c91"
+      }
+    }
+  ]
+}
