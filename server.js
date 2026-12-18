@@ -112,6 +112,69 @@ function ownerExperienceList() {
     shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork:(x.id!=='christmas' && artwork==='/artwork/show-1.webp')?'/artwork/default-show.svg':artwork,webhookEnv}))
   }));
 }
+function experiencePublishReadiness(experience) {
+  const blockers = [];
+  const warnings = [];
+  const add = message => blockers.push(message);
+  if (!experience || experience.archived) return { ready:false, blockers:['Experience not found or archived.'], warnings };
+
+  const name = String(experience.name || '').trim();
+  if (!name || name.length > 80) add('Add a valid experience name (1–80 characters).');
+  if (!String(experience.tagline || '').trim()) add('Add an experience tagline.');
+
+  const hosts = Array.isArray(experience.hosts) ? experience.hosts : [];
+  const publicHosts = hosts.filter(host => {
+    const value = String(host || '').trim().toLowerCase();
+    return value && value !== 'localhost' && value !== '127.0.0.1' && value !== '::1' &&
+      !value.endsWith('.localhost') && !value.endsWith('.local') &&
+      !value.endsWith('.example') && value !== 'example.com' && value !== 'www.example.com' &&
+      /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(value) && value.includes('.') &&
+      !value.split('.').some(label => !label || label.length > 63 || label.startsWith('-') || label.endsWith('-'));
+  });
+  if (!publicHosts.length) add('Add a real public hostname. Localhost and example/test placeholder domains do not count.');
+
+  const controller = controllers.find(item => item.id === String(experience.controllerId || 'default'));
+  if (!controller) add('Assign an existing playback controller to this experience.');
+  else {
+    if (!String(controller.host || '').trim()) add('The assigned controller needs a host or IP address.');
+    if (!Number.isInteger(Number(controller.port)) || Number(controller.port) < 1 || Number(controller.port) > 65535) add('The assigned controller needs a valid port (1–65535).');
+  }
+
+  const shows = Array.isArray(experience.shows) ? experience.shows : [];
+  if (!shows.length) add('Add at least one show to the catalog.');
+  if (shows.length > 30) add('The catalog cannot contain more than 30 shows.');
+  const ids = new Set();
+  for (const [index, show] of shows.entries()) {
+    const label = String(show.title || '').trim() || 'Show ' + (index + 1);
+    const id = String(show.id || '').trim();
+    if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id) || ids.has(id)) add(label + ': give this show a unique valid ID.');
+    ids.add(id);
+    if (!String(show.title || '').trim()) add('Show ' + (index + 1) + ': add a title.');
+    const duration = Number(show.durationSeconds);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 3600) add(label + ': set a duration between 1 and 3,600 seconds.');
+
+    const envName = String(show.webhookEnv || '').trim();
+    if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(envName)) add(label + ': configure a valid WEBHOOK_ environment-variable mapping.');
+    else if (!String(process.env[envName] || '').trim()) add(label + ': missing credential for ' + envName + '.');
+
+    const artwork = String(show.artwork || '').trim();
+    if (!/^\\/artwork\\/(?:[a-z0-9][a-z0-9-]{1,59}\\/)?[a-zA-Z0-9._-]+\\.(svg|webp|png|jpg|jpeg)$/i.test(artwork)) {
+      add(label + ': choose valid artwork under /artwork/.');
+    } else {
+      const relative = artwork.slice('/artwork/'.length);
+      const userPath = path.resolve(USER_ARTWORK_DIR, relative);
+      const publicPath = path.resolve(PUBLIC, artwork.slice(1));
+      const inUserDir = userPath.startsWith(USER_ARTWORK_DIR + path.sep);
+      const inPublicDir = publicPath.startsWith(PUBLIC + path.sep);
+      if (!(inUserDir && fs.existsSync(userPath)) && !(inPublicDir && fs.existsSync(publicPath))) add(label + ': artwork file could not be found.');
+    }
+  }
+
+  if (process.env.PLAYBACK_MODE === 'simulate') warnings.push('Playback is in simulation mode. Guest requests will not trigger a physical controller.');
+  if (!hosts.length) warnings.push('No hostname is configured yet.');
+  return { ready:blockers.length === 0, blockers, warnings };
+}
+
 function validateExperienceUpdate(body) {
   const experience = experiences.find(x => x.id === body.experienceId);
   if (!experience || experience.archived) throw new Error('Unknown experience.');
@@ -499,10 +562,19 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         experience.archived=true;experience.published=false;persistExperienceRegistry();delete experienceSettings[experience.id];persistExperienceSettings();
         return json(res,200,{ok:true});
       }
+      if (req.method==='GET' && url.pathname==='/api/admin/experience/readiness') {
+        const experience = experiences.find(x => x.id === String(url.searchParams.get('experienceId') || ''));
+        if (!experience || experience.archived) return json(res,404,{error:'Experience not found.'});
+        return json(res,200,{ok:true,experienceId:experience.id,...experiencePublishReadiness(experience)});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/publish') {
         const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
         if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
         if(typeof body.published!=='boolean')return json(res,400,{error:'A published true/false value is required.'});
+        if(body.published) {
+          const readiness = experiencePublishReadiness(experience);
+          if(!readiness.ready) return json(res,409,{error:'This experience is not ready to publish.',blockers:readiness.blockers,warnings:readiness.warnings});
+        }
         experience.published=body.published;persistExperienceRegistry();
         return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
       }
