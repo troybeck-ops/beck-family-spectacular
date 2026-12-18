@@ -18,7 +18,7 @@ The default experience is used for unrecognized hostnames and local development.
 
 The checked-in `config/experiences.json` and per-experience show files remain the starter defaults. When the owner creates the first new experience, the application writes a private runtime registry to `data/experiences.json`. On later starts, that registry restores the full experience list, hostnames, metadata, and catalogs. Existing Christmas and Halloween entries are retained and imported into the registry; their stable IDs and show trigger environment-variable names are preserved.
 
-The owner dashboard can create an unlimited number of experiences. Each new experience receives:
+The owner dashboard can create an unlimited number of experiences, publish or unpublish them, and archive them when no longer needed. The default Christmas experience cannot be archived, and an experience with pending requests cannot be archived. Each new experience receives:
 - A unique lowercase internal ID.
 - One dedicated hostname.
 - A category: holiday, seasonal, special event, or custom.
