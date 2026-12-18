@@ -167,64 +167,85 @@ function navigateTo(page) {
   mainWindow.loadURL(localUrl(page));
 }
 
-function promptForExperience() {
-  if (!mainWindow) return;
-  const promptWindow = new BrowserWindow({
+async function promptForExperience() {
+  if (!mainWindow || !serverPort) return;
+  const previewWindow = new BrowserWindow({
     parent: mainWindow,
     modal: true,
-    width: 440,
-    height: 230,
+    width: 480,
+    height: 260,
     resizable: false,
     minimizable: false,
     maximizable: false,
     title: 'Preview Experience',
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
 
-  promptWindow.webContents.on('will-navigate', (event, url) => {
+  let options = [];
+  try {
+    const cookies = await mainWindow.webContents.session.cookies.get({ url: localUrl('/') });
+    const cookieHeader = cookies.map(cookie => cookie.name + '=' + encodeURIComponent(cookie.value)).join('; ');
+    const response = await fetch(localUrl('/api/admin/experiences'), {
+      headers: cookieHeader ? { Cookie: cookieHeader } : {}
+    });
+    if (!response.ok) throw new Error(response.status === 401 ? 'Please sign in to the Owner Dashboard first.' : 'Could not load experiences.');
+    const data = await response.json();
+    options = (data.experiences || []).filter(item => item && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(item.id));
+  } catch (error) {
+    previewWindow.close();
+    dialog.showMessageBox(mainWindow, { type: 'info', title: 'Preview Experience', message: error.message || 'Could not load experiences.' });
+    return;
+  }
+
+  if (!options.length) {
+    previewWindow.close();
+    dialog.showMessageBox(mainWindow, { type: 'info', title: 'Preview Experience', message: 'No experiences are available to preview. Create one in the Owner Dashboard first.' });
+    return;
+  }
+
+  previewWindow.webContents.on('will-navigate', (event, url) => {
     let parsed;
     try { parsed = new URL(url); } catch { return; }
     if (parsed.hostname !== 'preview.local') return;
     event.preventDefault();
-    const experienceId = (parsed.searchParams.get('id') || '').trim();
-    if (/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(experienceId)) {
-      promptWindow.close();
+    const experienceId = parsed.searchParams.get('id') || '';
+    if (options.some(item => item.id === experienceId)) {
+      previewWindow.close();
       navigateTo('/?experience=' + encodeURIComponent(experienceId));
     }
   });
 
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  const optionHtml = options.map(item =>
+    '<option value="' + String(item.id).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) + '">' +
+    String(item.name || item.id).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) +
+    (item.published ? '' : ' — Draft') + '</option>'
+  ).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-body{font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#f5f7fa;color:#172033;padding:24px}
+*{box-sizing:border-box}body{font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#f5f7fa;color:#172033;padding:24px}
 label{display:block;margin-bottom:8px;font-weight:600}
-input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #aab4c3;border-radius:6px;font-size:14px}
-p{color:#596579;font-size:12px;margin:8px 0 18px}
+select{width:100%;padding:11px;border:1px solid #aab4c3;border-radius:6px;font-size:14px;background:white}
+p{color:#596579;font-size:12px;margin:10px 0 18px}
 .actions{display:flex;justify-content:flex-end;gap:8px}
-button{padding:8px 14px;border:0;border-radius:6px;font-size:13px;cursor:pointer}
+button{padding:9px 15px;border:0;border-radius:6px;font-size:13px;cursor:pointer}
 .cancel{background:#e4e8ee}.submit{background:#175cd3;color:white}
 </style></head><body>
 <form id="previewForm">
-<label for="experienceId">Experience ID</label>
-<input id="experienceId" name="id" placeholder="halloween or birthday" autofocus required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}">
-<p>Enter the URL ID of the experience you want to preview.</p>
+<label for="experienceId">Choose an experience to preview</label>
+<select id="experienceId">${optionHtml}</select>
+<p>Draft and published experiences are available. Previewing does not publish an experience or activate a physical controller.</p>
 <div class="actions"><button class="cancel" type="button" id="cancel">Cancel</button><button class="submit" type="submit">Preview</button></div>
 </form>
 <script>
 document.getElementById('cancel').addEventListener('click',()=>window.close());
 document.getElementById('previewForm').addEventListener('submit',event=>{
  event.preventDefault();
- const id=document.getElementById('experienceId').value.trim();
+ const id=document.getElementById('experienceId').value;
  if(id) window.location.href='https://preview.local/?id='+encodeURIComponent(id);
 });
 </script></body></html>`;
-  promptWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  previewWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
-
 function installAppMenu() {
   const template = [
     { label: app.name, submenu: [{ label: 'About Beck Family Spectacular', role: 'about' }, { type: 'separator' }, { label: 'Quit', role: 'quit' }] },
