@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
-let experienceData=[];
+let experienceData=[];let archivedExperienceData=[];
 let selectedExperience=null;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function render(d){
@@ -19,6 +19,18 @@ function fillExperience(x){
  for(const [id,key] of [['editName','name'],['editTagline','tagline'],['editWelcome','welcomeMessage'],['editSection','sectionTitle'],['editBanner','touchBanner'],['editFooter','footerMessage'],['editMascotLeft','mascotLeft'],['editMascotRight','mascotRight']])$(id).value=x[key]||'';
  $('editPrimary').value=x.theme?.primary||'#ffcf45';$('editBackground').value=x.theme?.background||'#06152b';$('editAccent').value=x.theme?.accent||'#a91e2b';
  renderShows(x.shows||[]);
+ $('editController').value=x.controllerId||'default';
+ $('editHosts').value=(x.hosts||[]).join(', ');
+ $('availabilityMode').value=x.availabilityMode||'legacy';
+ const av=x.availability||{};$('availabilityTimezone').value=av.timezone||'America/Chicago';
+ $('availabilityStartDate').value=av.startDate||'';$('availabilityEndDate').value=av.endDate||'';
+ $('manualOpen').checked=x.manualOpen===true;
+ for(const day of document.querySelectorAll('[data-schedule-day]')){
+  const key=day.dataset.scheduleDay,windows=av.weekly?.[key]||[],first=windows[0];
+  day.querySelector('[data-schedule-enabled]').checked=!!first;
+  day.querySelector('[data-schedule-start]').value=first?.start||'16:45';
+  day.querySelector('[data-schedule-end]').value=first?.end||'22:00';
+ }
  $('togglePublishButton').textContent=x.published?'UNPUBLISH EXPERIENCE':'PUBLISH EXPERIENCE';
  $('archiveExperienceButton').disabled=x.id==='christmas';
  $('publishMessage').textContent=x.published?'Published':'Draft — not yet published';
@@ -41,10 +53,16 @@ function collectShows(){
  });
 }
 async function loadExperiences(){
- const data=await api('/api/admin/experiences');experienceData=data.experiences||[];
+ const data=await api('/api/admin/experiences');experienceData=data.experiences||[];archivedExperienceData=data.archived||[];
+ $('archivedExperienceSelect').innerHTML=archivedExperienceData.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(x.id)+'</option>').join('')||'<option value="">No archived experiences</option>';
+ $('restoreExperienceButton').disabled=!archivedExperienceData.length;
  $('experienceSelect').innerHTML=experienceData.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} — ${esc(x.tagline)}${x.published?'':' (DRAFT)'}</option>`).join('');
  if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
 }
+$('restoreExperienceButton').onclick=async()=>{const id=$('archivedExperienceSelect').value;if(!id)return;try{await api('/api/admin/experience/restore',{experienceId:id});await loadExperiences();$('editorMessage').textContent='Restored as an unpublished draft.';}catch(e){$('editorMessage').textContent=e.message;}};
+$('saveHostsButton').onclick=async()=>{if(!selectedExperience)return;const hosts=$('editHosts').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);try{const result=await api('/api/admin/experience/hosts',{experienceId:selectedExperience.id,hosts});await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);$('editorMessage').textContent='Hostnames saved. DNS and tunnel routing are separate steps.';}catch(e){$('editorMessage').textContent=e.message;}};
+$('duplicateExperienceButton').onclick=async()=>{if(!selectedExperience)return;const name=prompt('Name for the copy:',selectedExperience.name+' Copy');if(!name)return;const id=prompt('New URL ID (lowercase, use hyphens):',selectedExperience.id+'-copy');if(!id)return;const host=prompt('New dedicated hostname:');if(!host)return;try{const result=await api('/api/admin/experience/duplicate',{experienceId:selectedExperience.id,name,id,host});await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);$('editorMessage').textContent='Duplicate created as an unpublished draft.';}catch(e){$('editorMessage').textContent=e.message;}};
+$('saveAvailabilityButton').onclick=async()=>{if(!selectedExperience)return;const weekly={};for(const day of document.querySelectorAll('[data-schedule-day]')){const key=day.dataset.scheduleDay;weekly[key]=day.querySelector('[data-schedule-enabled]').checked?[{start:day.querySelector('[data-schedule-start]').value,end:day.querySelector('[data-schedule-end]').value}]:[];}const body={experienceId:selectedExperience.id,availabilityMode:$('availabilityMode').value,manualOpen:$('manualOpen').checked,controllerId:$('editController').value,availability:{timezone:$('availabilityTimezone').value.trim(),startDate:$('availabilityStartDate').value,endDate:$('availabilityEndDate').value,weekly}};try{const result=await api('/api/admin/experience/availability',body);await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);$('availabilityMessage').textContent='Availability saved.';}catch(e){$('availabilityMessage').textContent=e.message;}};
 $('experienceSelect').onchange=()=>{const x=experienceData.find(x=>x.id===$('experienceSelect').value);if(x)fillExperience(x);};
 $('archiveExperienceButton').onclick=async()=>{
  if(!selectedExperience || selectedExperience.id==='christmas')return;
