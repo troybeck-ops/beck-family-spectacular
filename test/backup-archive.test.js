@@ -27,3 +27,19 @@ test('rejects traversal and desktop configuration paths', () => {
 test('requires a strong enough backup password', () => {
   assert.throws(() => createBackup({ 'queue.json': '{}' }, 'short'));
 });
+
+test('rejects malformed base64 envelope fields instead of permissive decoding', () => {
+  const archive = createBackup({ 'queue.json': '{}' }, 'a-long-test-password-123');
+  const envelope = JSON.parse(archive.toString());
+  envelope.salt = '!!!!';
+  assert.throws(() => openBackup(Buffer.from(JSON.stringify(envelope)), 'a-long-test-password-123'), /encoding/);
+});
+
+test('rejects passwords outside the supported length on restore', () => {
+  const archive = createBackup({ 'queue.json': '{}' }, 'a-long-test-password-123');
+  assert.throws(() => openBackup(archive, 'x'.repeat(1025)), /password/);
+});
+
+test('rejects malformed archive JSON cleanly', () => {
+  assert.throws(() => openBackup(Buffer.from('not-json'), 'a-long-test-password-123'), /not valid/);
+});
