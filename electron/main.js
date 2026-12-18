@@ -274,13 +274,14 @@ app.whenReady().then(async () => {
     installAppMenu();
     createWindow();
     if (setup.firstRun) {
-      dialog.showMessageBox({
+      await dialog.showMessageBox({
         type: 'info',
         title: 'Your owner sign-in PIN',
         message: 'Beck Family Spectacular is ready for its first setup.',
         detail: `Your initial owner PIN is: ${setup.adminPin}\n\nKeep this PIN private. You can change it in the setup process in a later update.`,
         buttons: ['I have saved my PIN']
       });
+      await showSetupWizard(loadOrCreateDesktopConfig(app.getPath('userData')).config);
     }
   } catch (error) {
     dialog.showErrorBox('Could not start Beck Family Spectacular', error.message || String(error));
