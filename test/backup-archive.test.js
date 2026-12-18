@@ -47,3 +47,8 @@ test('rejects malformed archive JSON cleanly', () => {
 test('rejects a single Windows path separator', () => {
   assert.equal(safeRelativePath('artwork\\secret.png'), false);
 });
+
+test('rejects non-file values and invalid metadata during backup creation', () => {
+  assert.throws(() => createBackup({ 'queue.json': { unexpected:'object' } }, 'a-long-test-password-123'), /contents/);
+  assert.throws(() => createBackup({ 'queue.json':'{}' }, 'a-long-test-password-123', []), /metadata/);
+});
