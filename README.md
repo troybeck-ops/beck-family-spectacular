@@ -48,7 +48,9 @@ Open http://localhost:8787 on the host computer. The owner dashboard is at /owne
 
     .
     ├── config/
-    │   └── shows.json
+    │   ├── experiences.json
+    │   ├── shows.json
+    │   └── halloween-shows.json
     ├── docs/
     │   ├── CONFIGURATION.md
     │   ├── FIRST_TIME_SETUP.md
