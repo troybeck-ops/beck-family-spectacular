@@ -43,3 +43,7 @@ test('rejects passwords outside the supported length on restore', () => {
 test('rejects malformed archive JSON cleanly', () => {
   assert.throws(() => openBackup(Buffer.from('not-json'), 'a-long-test-password-123'), /not valid/);
 });
+
+test('rejects a single Windows path separator', () => {
+  assert.equal(safeRelativePath('artwork\\\\secret.png'), false);
+});
