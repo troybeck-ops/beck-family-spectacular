@@ -9,7 +9,8 @@ A reusable Node.js guest-request platform for seasonal light displays. One insta
 - Individual IllumiBot trigger mapping for each show.
 - Serialized queue with estimated playback timing and owner retry controls.
 - GPS geofence with configurable 50–5,000 foot radius.
-- Owner sign-in, pause/resume, queue management and recent history.
+- Visual owner editor for per-experience branding, theme colors and show catalogs.
+- Owner sign-in, pause/resume, shared queue management and recent history.
 - Request window, queue-size and per-device rate limits.
 - Guided macOS setup script for creating a private environment file.
 
