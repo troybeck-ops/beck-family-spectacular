@@ -297,7 +297,7 @@ const server = http.createServer(async (req,res)=>{
       return json(res,200,{experiences:list});
     }
     if (url.pathname === '/experiences' && req.method === 'GET') { req.url='/experiences.html'; return serveStatic(req,res); }
-    if (!experience && !url.pathname.startsWith('/api/admin/') && url.pathname !== '/owner.html' && url.pathname !== '/owner.js' && url.pathname !== '/styles.css' && !url.pathname.startsWith('/artwork/')) {
+    if (!experience && !url.pathname.startsWith('/api/admin/') && url.pathname !== '/owner.html' && url.pathname !== '/owner.js' && url.pathname !== '/experiences.html' && url.pathname !== '/experiences.js' && url.pathname !== '/styles.css' && !url.pathname.startsWith('/artwork/')) {
       if (url.pathname === '/' && isCentralHost(req)) { req.url='/experiences.html'; return serveStatic(req,res); }
       if (url.pathname.startsWith('/api/')) return json(res,404,{error:'No experience is configured for this hostname.'});
       return json(res,404,{error:'This hostname is not configured.'});
