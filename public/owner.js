@@ -20,6 +20,7 @@ function fillExperience(x){
  $('editPrimary').value=x.theme?.primary||'#ffcf45';$('editBackground').value=x.theme?.background||'#06152b';$('editAccent').value=x.theme?.accent||'#a91e2b';
  renderShows(x.shows||[]);
  $('togglePublishButton').textContent=x.published?'UNPUBLISH EXPERIENCE':'PUBLISH EXPERIENCE';
+ $('archiveExperienceButton').disabled=x.id==='christmas';
  $('publishMessage').textContent=x.published?'Published':'Draft — not yet published';
  $('editorMessage').textContent='';
 }
@@ -45,6 +46,13 @@ async function loadExperiences(){
  if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
 }
 $('experienceSelect').onchange=()=>{const x=experienceData.find(x=>x.id===$('experienceSelect').value);if(x)fillExperience(x);};
+$('archiveExperienceButton').onclick=async()=>{
+ if(!selectedExperience || selectedExperience.id==='christmas')return;
+ if(!confirm('Archive '+selectedExperience.name+'? This removes it from the manager and disables its guest page.'))return;
+ const button=$('archiveExperienceButton');button.disabled=true;
+ try{await api('/api/admin/experience/archive',{experienceId:selectedExperience.id});await loadExperiences();$('editorMessage').textContent='Experience archived.';}
+ catch(e){$('editorMessage').textContent=e.message;button.disabled=false;}
+};
 $('togglePublishButton').onclick=async()=>{
  if(!selectedExperience)return;
  const published=!selectedExperience.published;
