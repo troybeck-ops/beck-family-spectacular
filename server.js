@@ -21,6 +21,8 @@ function loadEnvFile() {
 loadEnvFile();
 const PORT = Number(process.env.PORT || 8787);
 const DESKTOP_MODE = process.env.DESKTOP_APP === 'true';
+// Desktop builds are intentionally simulation-only until an explicit, separately reviewed live-activation flow exists.
+if (DESKTOP_MODE) process.env.PLAYBACK_MODE = 'simulate';
 const SERVER_HOST = DESKTOP_MODE ? '127.0.0.1' : '0.0.0.0';
 const DATA_DIR = process.env.APP_DATA_DIR ? path.resolve(process.env.APP_DATA_DIR) : path.join(ROOT, 'data');
 const USER_ARTWORK_DIR = path.join(DATA_DIR, 'artwork');
