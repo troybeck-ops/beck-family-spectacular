@@ -26,6 +26,7 @@ const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'queue.json');
 const EXPERIENCE_REGISTRY_FILE = path.join(DATA_DIR, 'experiences.json');
 const GEOFENCE_FILE = path.join(DATA_DIR, 'geofence.json');
+const CONTROLLERS_FILE = path.join(DATA_DIR, 'controllers.json');
 const DEFAULT_GEOFENCE_RADIUS_FEET = 300;
 const MIN_GEOFENCE_RADIUS_FEET = 50;
 const MAX_GEOFENCE_RADIUS_FEET = 5000;
@@ -142,6 +143,9 @@ function validateExperienceUpdate(body) {
 let state = initialState();
 try { state = { ...initialState(), ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
 function persist() { fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2)); }
+let controllers = [{id:'default',name:'Primary IllumiBot controller',host:ILLUMIBOT_HOST,port:ILLUMIBOT_PORT,type:'illumibot'}];
+try { const saved=JSON.parse(fs.readFileSync(CONTROLLERS_FILE,'utf8')); if(Array.isArray(saved)&&saved.length) controllers=saved; } catch {}
+function persistControllers(){const temp=CONTROLLERS_FILE+'.tmp';fs.writeFileSync(temp,JSON.stringify(controllers,null,2),{mode:0o600});fs.renameSync(temp,CONTROLLERS_FILE);}
 let geofence = null;
 try { geofence = JSON.parse(fs.readFileSync(GEOFENCE_FILE, 'utf8')); } catch {}
 function persistGeofence() { fs.writeFileSync(GEOFENCE_FILE, JSON.stringify(geofence, null, 2), { mode: 0o600 }); }
@@ -199,12 +203,12 @@ function safeShows(experience) { return (experience?.shows || []).map(({id,title
 
 let playbackTimer = null;
 let workerBusy = false;
-function fireIllumiBotTrigger(token) {
+function fireIllumiBotTrigger(token, controller = controllers[0]) {
   if (process.env.PLAYBACK_MODE === 'simulate') return Promise.resolve({success:true,simulated:true});
   return new Promise((resolve, reject) => {
     const req = https.request({
-      hostname: ILLUMIBOT_HOST,
-      port: ILLUMIBOT_PORT,
+      hostname: controller.host,
+      port: controller.port,
       path: `/triggers/${encodeURIComponent(token)}`,
       method: 'POST',
       rejectUnauthorized: false,
@@ -254,13 +258,14 @@ async function processQueue() {
     const show = experience.shows.find(x => x.id === item.showId);
     const envName = item.webhookEnv || (show && show.webhookEnv);
     const token = envName && process.env[envName];
+    const controller = controllers.find(x=>x.id===(item.controllerId||experience.controllerId||'default')) || controllers[0];
     if (!token) {
       item.status = 'error'; item.error = `Missing ${envName || 'show webhook'} in .env`;
       persist(); return;
     }
     item.status = 'starting'; item.error = null; persist();
     try {
-      await fireIllumiBotTrigger(token);
+      await fireIllumiBotTrigger(token, controller);
       item.status = 'playing';
       item.startedAt = new Date().toISOString();
       item.estimatedEndAt = new Date(Date.now() + (Number(item.durationSeconds) + PLAYBACK_BUFFER_MS / 1000) * 1000).toISOString();
@@ -366,6 +371,48 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
+      if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
+      if (req.method==='POST' && url.pathname==='/api/admin/controllers/save') {
+        const body=await readBody(req), incoming=body.controllers;
+        if(!Array.isArray(incoming)||incoming.length<1||incoming.length>20)return json(res,400,{error:'Configure between one and 20 controllers.'});
+        const ids=new Set();
+        try {
+          controllers=incoming.map(c=>{
+            const id=String(c.id||'').trim().toLowerCase(),name=String(c.name||'').trim(),host=String(c.host||'').trim(),port=Number(c.port);
+            if(!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)||ids.has(id))throw new Error('Controller IDs must be unique lowercase letters, numbers and hyphens.');
+            ids.add(id);
+            if(!name||name.length>80||!host||host.length>253||/[\s/]/.test(host)||!Number.isInteger(port)||port<1||port>65535)throw new Error('Each controller needs a name, hostname or IP, and valid port.');
+            return {id,name,host,port,type:'illumibot'};
+          });
+          for(const exp of experiences)if(!controllers.some(c=>c.id===exp.controllerId))exp.controllerId=controllers[0].id;
+          persistControllers();persistExperienceRegistry();
+          return json(res,200,{ok:true,controllers});
+        }catch(err){return json(res,400,{error:err.message});}
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/hosts') {
+        const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
+        if(!experience||experience.archived)return json(res,404,{error:'Experience not found.'});
+        if(!Array.isArray(body.hosts)||body.hosts.length<1||body.hosts.length>10)return json(res,400,{error:'Add between one and ten hostnames.'});
+        const hosts=body.hosts.map(h=>String(h).trim().toLowerCase());
+        const valid=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+        if(hosts.some(h=>!valid.test(h))||new Set(hosts).size!==hosts.length)return json(res,400,{error:'Enter unique, valid fully qualified hostnames.'});
+        if(experiences.some(x=>x.id!==experience.id&&(x.hosts||[]).some(h=>hosts.includes(String(h).toLowerCase()))))return json(res,409,{error:'A hostname is already assigned to another experience.'});
+        experience.hosts=hosts;persistExperienceRegistry();
+        return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/duplicate') {
+        const body=await readBody(req), source=experiences.find(x=>x.id===String(body.experienceId||''));
+        const id=String(body.id||'').trim().toLowerCase(),name=String(body.name||'').trim(),host=String(body.host||'').trim().toLowerCase();
+        if(!source||source.archived)return json(res,404,{error:'Source experience not found.'});
+        if(!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id)||experiences.some(x=>x.id===id))return json(res,400,{error:'Choose a unique URL-friendly ID.'});
+        if(!name||name.length>80)return json(res,400,{error:'Experience name must be 1–80 characters.'});
+        const valid=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+        if(!valid.test(host)||experiences.some(x=>(x.hosts||[]).some(h=>String(h).toLowerCase()===host)))return json(res,400,{error:'Enter a valid, unused hostname.'});
+        const copy={...source,id,name,tagline:source.tagline,hosts:[host],published:false,archived:false,manualOpen:source.manualOpen===true,shows:source.shows.map(x=>({...x})),theme:{...(source.theme||{})}};
+        experiences.push(copy);experienceSettings[id]={name,tagline:copy.tagline,welcomeMessage:copy.welcomeMessage,sectionTitle:copy.sectionTitle,touchBanner:copy.touchBanner,footerMessage:copy.footerMessage,mascotLeft:copy.mascotLeft,mascotRight:copy.mascotRight,theme:copy.theme,shows:copy.shows};
+        persistExperienceRegistry();persistExperienceSettings();
+        return json(res,201,{ok:true,experience:ownerExperienceList().find(x=>x.id===id)});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/restore') {
         const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
         if(!experience || !experience.archived)return json(res,404,{error:'Archived experience not found.'});
@@ -383,6 +430,7 @@ const server = http.createServer(async (req,res)=>{
           if(body.manualOpen!==undefined && typeof body.manualOpen!=='boolean')throw new Error('Manual open must be true or false.');
           experience.availabilityMode=mode;experience.availability=availability;
           if(typeof body.manualOpen==='boolean')experience.manualOpen=body.manualOpen;
+          if(body.controllerId!==undefined){const controllerId=String(body.controllerId);if(!controllers.some(c=>c.id===controllerId))throw new Error('Select a configured playback controller.');experience.controllerId=controllerId;}
           persistExperienceRegistry();
           return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
         } catch(err){return json(res,400,{error:err.message});}
@@ -425,7 +473,7 @@ const server = http.createServer(async (req,res)=>{
         for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight','theme','shows']) experience[key] = result[key];
         return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
       }
-      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(defaultExperience),controllers:[{id:'default',name:'Primary controller',type:'illumibot',mode:process.env.PLAYBACK_MODE||'live'}],queue:state.queue.map(({id,experienceId,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,experienceId,experienceName:experiences.find(x=>x.id===experienceId)?.name || 'Christmas',showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
+      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(defaultExperience),controllers:controllers.map(({id,name,host,port,type})=>({id,name,host,port,type,mode:process.env.PLAYBACK_MODE||'live'})),queue:state.queue.map(({id,experienceId,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,experienceId,experienceName:experiences.find(x=>x.id===experienceId)?.name || 'Christmas',showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/set') { const body=await readBody(req); const latitude=Number(body.latitude), longitude=Number(body.longitude), accuracy=Number(body.accuracy); if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180) return json(res,400,{error:'A valid GPS location is required.'}); if(!Number.isFinite(accuracy)||accuracy > MAX_GPS_ACCURACY_METERS) return json(res,400,{error:'GPS accuracy must be 50 meters or better. Try again outdoors.'}); geofence={...(geofence||{}),latitude,longitude,radiusFeet:geofenceRadiusFeet(),updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceEnabled:true,geofenceRadiusFeet:geofenceRadiusFeet()}); }
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/radius') { const body=await readBody(req); const radiusFeet=Number(body.radiusFeet); if(!Number.isInteger(radiusFeet)||radiusFeet<MIN_GEOFENCE_RADIUS_FEET||radiusFeet>MAX_GEOFENCE_RADIUS_FEET) return json(res,400,{error:`Choose a whole-number radius from ${MIN_GEOFENCE_RADIUS_FEET} to ${MAX_GEOFENCE_RADIUS_FEET} feet.`}); geofence={...(geofence||{}),radiusFeet,updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceRadiusFeet:radiusFeet,geofenceEnabled:Number.isFinite(geofence.latitude)&&Number.isFinite(geofence.longitude)}); }
       if (req.method==='POST' && url.pathname==='/api/admin/pause') { state.paused=true; persist(); return json(res,200,{ok:true,...publicStatus()}); }
