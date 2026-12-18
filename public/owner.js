@@ -19,6 +19,8 @@ function fillExperience(x){
  for(const [id,key] of [['editName','name'],['editTagline','tagline'],['editWelcome','welcomeMessage'],['editSection','sectionTitle'],['editBanner','touchBanner'],['editFooter','footerMessage'],['editMascotLeft','mascotLeft'],['editMascotRight','mascotRight']])$(id).value=x[key]||'';
  $('editPrimary').value=x.theme?.primary||'#ffcf45';$('editBackground').value=x.theme?.background||'#06152b';$('editAccent').value=x.theme?.accent||'#a91e2b';
  renderShows(x.shows||[]);
+ $('togglePublishButton').textContent=x.published?'UNPUBLISH EXPERIENCE':'PUBLISH EXPERIENCE';
+ $('publishMessage').textContent=x.published?'Published':'Draft — not yet published';
  $('editorMessage').textContent='';
 }
 function renderShows(shows){
@@ -43,6 +45,17 @@ async function loadExperiences(){
  if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
 }
 $('experienceSelect').onchange=()=>{const x=experienceData.find(x=>x.id===$('experienceSelect').value);if(x)fillExperience(x);};
+$('togglePublishButton').onclick=async()=>{
+ if(!selectedExperience)return;
+ const published=!selectedExperience.published;
+ const button=$('togglePublishButton');button.disabled=true;
+ try{
+  const result=await api('/api/admin/experience/publish',{experienceId:selectedExperience.id,published});
+  await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);
+  $('publishMessage').textContent=published?'Published. DNS and tunnel routing must also be configured before the new hostname works publicly.':'Unpublished.';
+ }catch(e){$('publishMessage').textContent=e.message;}
+ finally{button.disabled=false;}
+};
 $('createExperienceButton').onclick=async()=>{
  const name=$('newExperienceName').value.trim();
  const id=$('newExperienceId').value.trim().toLowerCase();
