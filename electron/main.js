@@ -25,8 +25,7 @@ function loadOrCreateDesktopConfig(userDataPath) {
   const configPath = path.join(userDataPath, 'desktop-config.json');
   if (fs.existsSync(configPath)) {
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    if (!config.adminPin || !config.sessionSecret) throw new Error('Desktop configuration is incomplete.');
-    return { config, firstRun: config.setupComplete !== true };
+    return { config, firstRun: config.setupComplete !== true, isNew: false };
   }
   const config = {
     adminPin: crypto.randomInt(10000000, 100000000).toString(),
@@ -36,11 +35,7 @@ function loadOrCreateDesktopConfig(userDataPath) {
     setupComplete: false,
     createdAt: new Date().toISOString()
   };
-  const temporaryPath = configPath + '.tmp';
-  fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2), { mode: 0o600 });
-  fs.renameSync(temporaryPath, configPath);
-  try { fs.chmodSync(configPath, 0o600); } catch {}
-  return { config, firstRun: true };
+  return { config, firstRun: true, isNew: true };
 }
 
 function waitForServer(port, child) {
@@ -67,9 +62,18 @@ function waitForServer(port, child) {
 
 async function startLocalServer() {
   const userDataPath = app.getPath('userData');
-  const { config, firstRun } = loadOrCreateDesktopConfig(userDataPath);
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('Secure operating-system storage is unavailable. Beck Family Spectacular cannot safely open webhook credentials on this computer.');
+    throw new Error('Secure operating-system storage is unavailable. Beck Family Spectacular cannot safely open local secrets on this computer.');
+  }
+  const { config, firstRun, isNew } = loadOrCreateDesktopConfig(userDataPath);
+  const { protectDesktopSecrets } = require('../lib/desktop-secrets');
+  let secrets;
+  try {
+    const protectedResult = protectDesktopSecrets(config, safeStorage);
+    secrets = protectedResult.secrets;
+    if (protectedResult.changed || isNew) saveDesktopConfig(config);
+  } catch {
+    throw new Error('Administrator sign-in secrets could not be unlocked or protected by the operating system. No credential data was changed. Restore access to this computer account or a known-good backup.');
   }
   if (!config.webhookVaultKeyEncrypted) {
     config.webhookVaultKeyEncrypted = safeStorage.encryptString(crypto.randomBytes(32).toString('base64')).toString('base64');
@@ -93,8 +97,8 @@ async function startLocalServer() {
       APP_DATA_DIR: userDataPath,
       PORT: String(serverPort),
       PLAYBACK_MODE: 'simulate',
-      ADMIN_PIN: config.adminPin,
-      SESSION_SECRET: config.sessionSecret,
+      ADMIN_PIN: secrets.adminPin,
+      SESSION_SECRET: secrets.sessionSecret,
       WEBHOOK_VAULT_KEY: webhookVaultKey,
       TIME_ZONE: config.timeZone || 'America/Chicago'
     }
@@ -105,7 +109,7 @@ async function startLocalServer() {
     }
   });
   await waitForServer(serverPort, serverProcess);
-  return { firstRun, adminPin: config.adminPin, installationName: config.installationName };
+  return { firstRun, adminPin: secrets.adminPin, installationName: config.installationName };
 }
 
 
