@@ -16,10 +16,10 @@ jobs:
         include:
           - name: macOS
             os: macos-latest
-            build-command: npm run desktop:mac
+            build-command: npm run desktop:mac -- --publish never
           - name: Windows
             os: windows-latest
-            build-command: npm run desktop:windows
+            build-command: npm run desktop:windows -- --publish never
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
