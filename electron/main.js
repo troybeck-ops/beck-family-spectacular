@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, utilityProcess } = require('electron');
+const { app, BrowserWindow, dialog, Menu, utilityProcess } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -89,6 +89,42 @@ async function startLocalServer() {
   return { firstRun, adminPin: config.adminPin };
 }
 
+function localUrl(page = '/') {
+  return 'http://127.0.0.1:' + serverPort + page;
+}
+
+function navigateTo(page) {
+  if (!mainWindow || !serverPort) return;
+  mainWindow.loadURL(localUrl(page));
+}
+
+function installAppMenu() {
+  const template = [
+    { label: app.name, submenu: [{ label: 'About Beck Family Spectacular', role: 'about' }, { type: 'separator' }, { label: 'Quit', role: 'quit' }] },
+    {
+      label: 'Navigate',
+      submenu: [
+        { label: 'Guest Display', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/') },
+        { label: 'Owner Dashboard', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/owner.html') },
+        { type: 'separator' },
+        {
+          label: 'Preview Experience…',
+          accelerator: 'CmdOrCtrl+3',
+          click: async () => {
+            if (!mainWindow) return;
+            try {
+              const entered = await mainWindow.webContents.executeJavaScript('window.prompt("Enter the experience URL ID to preview (for example: halloween or birthday):", "")');
+              const experienceId = String(entered || '').trim();
+              if (experienceId) navigateTo('/?experience=' + encodeURIComponent(experienceId));
+            } catch { navigateTo('/owner.html'); }
+          }
+        }
+      ]
+    },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -107,7 +143,7 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith(`http://127.0.0.1:${serverPort}/`)) event.preventDefault();
   });
-  mainWindow.loadURL(`http://127.0.0.1:${serverPort}/`);
+  mainWindow.loadURL(localUrl('/'));
   mainWindow.on('closed', () => { mainWindow = null; });
 }
 
@@ -115,6 +151,7 @@ app.whenReady().then(async () => {
   app.setAppUserModelId('com.beckfamilyspectacular.desktop');
   try {
     const setup = await startLocalServer();
+    installAppMenu();
     createWindow();
     if (setup.firstRun) {
       dialog.showMessageBox({
