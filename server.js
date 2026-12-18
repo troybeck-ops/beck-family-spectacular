@@ -9,6 +9,7 @@ const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = req
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8787);
 const experienceConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experiences.json'), 'utf8'));
+const experienceTemplates = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experience-templates.json'), 'utf8'));
 const experiences = experienceConfig.experiences.map(item => ({
   ...item,
   shows: JSON.parse(fs.readFileSync(path.join(ROOT, item.showsFile), 'utf8'))
@@ -389,6 +390,7 @@ const server = http.createServer(async (req,res)=>{
         const artworkDir=path.join(PUBLIC,'artwork',experienceId);fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
         return json(res,201,{ok:true,artwork:'/artwork/'+experienceId+'/'+filename});
       }
+      if (req.method==='GET' && url.pathname==='/api/admin/experience/templates') return json(res,200,{templates:experienceTemplates.map(({id,name,category,description})=>({id,name,category,description}))});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
       if (req.method==='POST' && url.pathname==='/api/admin/controllers/save') {
@@ -472,14 +474,17 @@ const server = http.createServer(async (req,res)=>{
       if (req.method==='POST' && url.pathname==='/api/admin/experience/create') {
         const body = await readBody(req);
         const name = String(body.name || '').trim(), id = String(body.id || '').trim().toLowerCase();
-        const category = String(body.category || 'custom'), host = String(body.host || '').trim().toLowerCase();
+        const template = experienceTemplates.find(x=>x.id===String(body.templateId||'blank')) || experienceTemplates.find(x=>x.id==='blank');
+        const category = String(body.category || template.category || 'custom'), host = String(body.host || '').trim().toLowerCase();
         if (!name || name.length > 80) return json(res,400,{error:'Experience name must be 1–80 characters.'});
         if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id) || experiences.some(x=>x.id===id)) return json(res,400,{error:'Choose a unique URL-friendly ID (2–60 lowercase letters, numbers or hyphens).'});
         if (!['holiday','seasonal','special','custom'].includes(category)) return json(res,400,{error:'Choose a valid experience category.'});
         if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host) || experiences.some(x=>(x.hosts||[]).some(h=>h.toLowerCase()===host))) return json(res,400,{error:'Enter a valid, unused hostname.'});
-        const experience = {id,category,hosts:[host],published:false,archived:false,availabilityMode:'always',availability:normalizeAvailability({timezone:TZ,weekly:{}}),manualOpen:true,controllerId:'default',name,tagline:name,welcomeMessage:'Choose a show and make a little magic!',sectionTitle:'Choose Your Show',touchBanner:'Tap a show to request it!',footerMessage:'Thanks for being part of the show!',mascotLeft:'✨',mascotRight:'✨',theme:{primary:'#ffcf45',background:'#06152b',accent:'#a91e2b'},shows:[]};
+        const defaults = template.defaults;
+        const shows = template.shows.map(show=>({...show}));
+        const experience = {id,category,hosts:[host],published:false,archived:false,availabilityMode:'always',availability:normalizeAvailability({timezone:TZ,weekly:{}}),manualOpen:true,controllerId:'default',name,tagline:defaults.tagline,welcomeMessage:defaults.welcomeMessage,sectionTitle:defaults.sectionTitle,touchBanner:defaults.touchBanner,footerMessage:defaults.footerMessage,mascotLeft:defaults.mascotLeft,mascotRight:defaults.mascotRight,theme:{...defaults.theme},shows};
         experiences.push(experience);
-        experienceSettings[id] = {name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme,shows:[]};
+        experienceSettings[id] = {name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme,shows:experience.shows};
         persistExperienceRegistry(); persistExperienceSettings();
         return json(res,201,{ok:true,experience:ownerExperienceList().find(x=>x.id===id)});
       }
