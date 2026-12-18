@@ -19,6 +19,7 @@ function resolveExperience(req) {
 }
 const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'queue.json');
+const EXPERIENCE_REGISTRY_FILE = path.join(DATA_DIR, 'experiences.json');
 const GEOFENCE_FILE = path.join(DATA_DIR, 'geofence.json');
 const DEFAULT_GEOFENCE_RADIUS_FEET = 300;
 const MIN_GEOFENCE_RADIUS_FEET = 50;
@@ -55,6 +56,22 @@ const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1
 
 function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
 fs.mkdirSync(DATA_DIR, { recursive: true });
+function persistExperienceRegistry() {
+  const temp = EXPERIENCE_REGISTRY_FILE + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify({ defaultExperience: experienceConfig.defaultExperience, experiences }, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, EXPERIENCE_REGISTRY_FILE);
+}
+try {
+  if (fs.existsSync(EXPERIENCE_REGISTRY_FILE)) {
+    const registry = JSON.parse(fs.readFileSync(EXPERIENCE_REGISTRY_FILE, 'utf8'));
+    if (!registry || !Array.isArray(registry.experiences)) throw new Error('Invalid experience registry.');
+    for (const saved of registry.experiences) {
+      if (!saved || !/^[a-z0-9][a-z0-9-]{1,59}$/.test(String(saved.id || '')) || !Array.isArray(saved.hosts) || !Array.isArray(saved.shows)) continue;
+      const existing = experiences.find(x => x.id === saved.id);
+      if (existing) Object.assign(existing, saved); else experiences.push(saved);
+    }
+  }
+} catch (err) { console.error('Could not load experience registry; using checked-in defaults:', err.message); }
 const EXPERIENCE_SETTINGS_FILE = path.join(DATA_DIR, 'experience-settings.json');
 let experienceSettings = {};
 try { experienceSettings = JSON.parse(fs.readFileSync(EXPERIENCE_SETTINGS_FILE, 'utf8')); } catch {}
@@ -76,8 +93,8 @@ function persistExperienceSettings() {
   fs.renameSync(temp, EXPERIENCE_SETTINGS_FILE);
 }
 function ownerExperienceList() {
-  return experiences.map(x => ({
-    id:x.id,name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
+  return experiences.filter(x => !x.archived).map(x => ({
+    id:x.id,category:x.category || 'holiday',hosts:x.hosts || [],published:x.published !== false,availabilityMode:x.availabilityMode || 'always',name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
     sectionTitle:x.sectionTitle,touchBanner:x.touchBanner,footerMessage:x.footerMessage,
     mascotLeft:x.mascotLeft,mascotRight:x.mascotRight,theme:x.theme || {},
     shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv}))
@@ -85,7 +102,7 @@ function ownerExperienceList() {
 }
 function validateExperienceUpdate(body) {
   const experience = experiences.find(x => x.id === body.experienceId);
-  if (!experience) throw new Error('Unknown experience.');
+  if (!experience || experience.archived) throw new Error('Unknown experience.');
   const textFields = ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight'];
   const result = {};
   for (const key of textFields) {
@@ -325,11 +342,26 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList()});
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/create') {
+        const body = await readBody(req);
+        const name = String(body.name || '').trim(), id = String(body.id || '').trim().toLowerCase();
+        const category = String(body.category || 'custom'), host = String(body.host || '').trim().toLowerCase();
+        if (!name || name.length > 80) return json(res,400,{error:'Experience name must be 1–80 characters.'});
+        if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id) || experiences.some(x=>x.id===id)) return json(res,400,{error:'Choose a unique URL-friendly ID (2–60 lowercase letters, numbers or hyphens).'});
+        if (!['holiday','seasonal','special','custom'].includes(category)) return json(res,400,{error:'Choose a valid experience category.'});
+        if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(host) || experiences.some(x=>(x.hosts||[]).some(h=>h.toLowerCase()===host))) return json(res,400,{error:'Enter a valid, unused hostname.'});
+        const experience = {id,category,hosts:[host],published:false,archived:false,availabilityMode:'always',name,tagline:name,welcomeMessage:'Choose a show and make a little magic!',sectionTitle:'Choose Your Show',touchBanner:'Tap a show to request it!',footerMessage:'Thanks for being part of the show!',mascotLeft:'✨',mascotRight:'✨',theme:{primary:'#ffcf45',background:'#06152b',accent:'#a91e2b'},shows:[]};
+        experiences.push(experience);
+        experienceSettings[id] = {name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme,shows:[]};
+        persistExperienceRegistry(); persistExperienceSettings();
+        return json(res,201,{ok:true,experience:ownerExperienceList().find(x=>x.id===id)});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/save') {
         const body = await readBody(req);
         const { experience, result } = validateExperienceUpdate(body);
         experienceSettings[experience.id] = result;
         persistExperienceSettings();
+        persistExperienceRegistry();
         for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight','theme','shows']) experience[key] = result[key];
         return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
       }
