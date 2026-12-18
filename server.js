@@ -7,7 +7,16 @@ const https = require('https');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT || 8787);
-const shows = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'shows.json'), 'utf8'));
+const experienceConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experiences.json'), 'utf8'));
+const experiences = experienceConfig.experiences.map(item => ({
+  ...item,
+  shows: JSON.parse(fs.readFileSync(path.join(ROOT, item.showsFile), 'utf8'))
+}));
+const defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
+function resolveExperience(req) {
+  const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
+  return experiences.find(item => (item.hosts || []).some(host => String(host).toLowerCase() === hostname)) || defaultExperience;
+}
 const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'queue.json');
 const GEOFENCE_FILE = path.join(DATA_DIR, 'geofence.json');
@@ -89,7 +98,7 @@ function requestWindowOpen() {
 }
 
 function cleanQueue() { const cutoff = Date.now() - 24*60*60*1000; state.history = state.history.filter(x => Date.parse(x.requestedAt) > cutoff).slice(-100); }
-function safeQueue() { return state.queue.map(({id,showId,title,durationLabel,requestedAt,status})=>({id,showId,title,durationLabel,requestedAt,status})); }
+function safeQueue(experienceId) { return state.queue.filter(x => !experienceId || (x.experienceId || defaultExperience.id) === experienceId).map(({id,experienceId,showId,title,durationLabel,requestedAt,status})=>({id,experienceId,showId,title,durationLabel,requestedAt,status})); }
 function publicStatus() { const active = state.queue.find(x => x.id === state.activeRequestId); return { paused: state.paused, acceptingRequests: !state.paused && requestWindowOpen(), requestWindowOpen: requestWindowOpen(), geofenceEnabled: !!(geofence && Number.isFinite(geofence.latitude) && Number.isFinite(geofence.longitude)), geofenceRadiusFeet: geofenceRadiusFeet(), queue: safeQueue(), queueLength: state.queue.length, queueLimit: MAX_QUEUE, activeShow: active ? { id: active.id, title: active.title, estimatedEndAt: active.estimatedEndAt } : null, message: state.paused ? 'Guest requests are temporarily paused.' : requestWindowOpen() ? 'Pick a show and add a little Christmas magic!' : 'Guest requests are open from 4:45 PM to 10 PM Central.' }; }
 function safeShows() { return shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork})); }
 
@@ -145,7 +154,7 @@ async function processQueue() {
     }
     const item = state.queue[0];
     if (!item || item.status !== 'waiting') return;
-    const show = shows.find(x => x.id === item.showId);
+    const experience = experiences.find(x => x.id === (item.experienceId || defaultExperience.id)) || defaultExperience;\n    const show = experience.shows.find(x => x.id === item.showId);
     const envName = show && show.webhookEnv;
     const token = envName && process.env[envName];
     if (!token) {
@@ -187,7 +196,7 @@ const server = http.createServer(async (req,res)=>{
       if (state.paused) return json(res,423,{error:'Guest requests are paused right now.'});
       cleanQueue();
       if (state.queue.length >= MAX_QUEUE) return json(res,429,{error:'The request queue is full. Please try again in a little while.'});
-      const body=await readBody(req), show=shows.find(s=>s.id===body.showId);
+      const body=await readBody(req), show=experience.shows.find(s=>s.id===body.showId);
       if (!show) return json(res,400,{error:'Please choose one of the available shows.'});
       if (!geofence || !Number.isFinite(geofence.latitude) || !Number.isFinite(geofence.longitude)) return json(res,503,{error:'The show-request location has not been set up yet. Please let the host know.'});
       const loc=body.location || {};
@@ -202,9 +211,9 @@ const server = http.createServer(async (req,res)=>{
       if (recent.length >= REQUESTS_PER_DEVICE_PER_NIGHT) return json(res,429,{error:'You have reached tonight’s request limit. Thanks for joining us!'});
       if (recent.length && now-recent[recent.length-1] < COOLDOWN_MS) return json(res,429,{error:'Please wait two minutes before making another request.'});
       rate.set(key,[...recent,now]);
-      const item={id:crypto.randomUUID(),showId:show.id,title:show.title,durationSeconds:show.durationSeconds,durationLabel:show.durationLabel,requestedAt:new Date().toISOString(),status:'waiting'};
+      const item={id:crypto.randomUUID(),experienceId:experience.id,showId:show.id,title:show.title,durationSeconds:show.durationSeconds,durationLabel:show.durationLabel,requestedAt:new Date().toISOString(),status:'waiting'};
       state.queue.push(item); persist(); processQueue();
-      return json(res,201,{ok:true,request:{id:item.id,title:item.title,durationLabel:item.durationLabel,position:state.queue.length},status:publicStatus()});
+      return json(res,201,{ok:true,request:{id:item.id,title:item.title,durationLabel:item.durationLabel,position:state.queue.length},status:publicStatus(experience)});
     }
     if (req.method==='POST' && url.pathname==='/api/admin/login') {
       if (!ADMIN_PIN || !SESSION_SECRET) return json(res,503,{error:'Owner access has not been configured.'});
