@@ -109,7 +109,7 @@ function validateExperienceUpdate(body) {
     ids.add(id);
     if (!title || title.length > 80) throw new Error('Each show needs a title of 1–80 characters.');
     if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600) throw new Error('Show duration must be between 1 and 3,600 seconds.');
-    if (!/^[A-Z][A-Z0-9_]{2,79}$/.test(webhookEnv)) throw new Error('Webhook mapping must be an environment-variable name, not a token value.');
+    if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(webhookEnv)) throw new Error('Webhook mapping must be a WEBHOOK_ environment-variable name, not a token value.');
     if (!/^\/artwork\/[a-zA-Z0-9._-]+\.(webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a file path under /artwork/.');
     const durationLabel = Math.floor(durationSeconds / 60) + ':' + String(durationSeconds % 60).padStart(2,'0');
     const short = (value, max) => String(value || '').trim().slice(0,max);
