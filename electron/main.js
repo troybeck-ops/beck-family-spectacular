@@ -172,8 +172,8 @@ async function promptForExperience() {
   const previewWindow = new BrowserWindow({
     parent: mainWindow,
     modal: true,
-    width: 480,
-    height: 260,
+    width: 680,
+    height: 320,
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -217,7 +217,7 @@ async function promptForExperience() {
 
   const optionHtml = options.map(item =>
     '<option value="' + String(item.id).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) + '">' +
-    String(item.name || item.id).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) +
+    [item.name || item.id, item.tagline, item.id].filter(Boolean).map(value => String(value).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))).join(' — ') +
     (item.published ? '' : ' — Draft') + '</option>'
   ).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
