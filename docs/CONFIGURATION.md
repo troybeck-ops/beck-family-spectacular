@@ -14,6 +14,20 @@ Each experience has:
 
 The default experience is used for unrecognized hostnames and local development. The current example maps `requests.becksfamilyspectacular.com` to Christmas and `halloween.becksfamilyspectacular.com` to Halloween.
 
+## Visual owner editor
+
+After signing in at `/owner.html`, use **Experience designer** to select Christmas or Halloween and edit the guest-facing name, tagline, messages, decorative emojis, theme colors, and show catalog. Saving applies the new settings immediately to that experience.
+
+Editor changes are stored locally in `data/experience-settings.json`; they do not rewrite the tracked starter files in `config/`. This runtime file is private and excluded from Git. If it is absent, the app uses the checked-in configuration as its defaults.
+
+Show entries can be added, edited, or removed in the owner dashboard. Each show requires:
+- A unique lowercase ID using letters, numbers, and hyphens.
+- A title and runtime in seconds (1–3,600).
+- An artwork path to an existing image under `public/artwork/`.
+- The name of the matching IllumiBot token environment variable, such as `WEBHOOK_HALLOWEEN_NEW_SHOW`.
+
+The editor stores only the environment-variable name, never the token itself. After creating a new IllumiBot trigger and adding its token variable to the private `.env`, restart the Node app so the new environment variable is loaded. Artwork upload is not part of this editor yet; add image files to `public/artwork/` separately.
+
 ## Show catalogs
 
 Christmas currently uses `config/shows.json`. Halloween uses `config/halloween-shows.json`, which starts empty until its shows are configured.
