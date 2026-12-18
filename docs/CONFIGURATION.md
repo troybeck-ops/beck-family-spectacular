@@ -42,7 +42,7 @@ Show entries can be added, edited, or removed in the owner dashboard. Each show 
 - An artwork path to an existing image under `public/artwork/`.
 - The name of the matching IllumiBot token environment variable, such as `WEBHOOK_HALLOWEEN_NEW_SHOW`.
 
-The editor stores only the environment-variable name, never the token itself. After creating a new IllumiBot trigger and adding its token variable to the private `.env`, restart the Node app so the new environment variable is loaded. Artwork upload is not part of this editor yet; add image files to `public/artwork/` separately.
+The editor stores only the environment-variable name, never the token itself. After creating a new IllumiBot trigger and adding its token variable to the private `.env`, restart the Node app so the new environment variable is loaded. PNG, JPEG and WebP artwork can be uploaded directly from the show editor (maximum 3 MB per image). The upload is stored under `public/artwork/` and referenced by the show catalog.
 
 ## Show catalogs
 
