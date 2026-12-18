@@ -13,6 +13,7 @@ jobs:
         with:
           node-version: 20
       - run: node --check server.js
+      - run: node --check electron/main.js
       - run: node --check public/owner.js
       - run: node --check public/app.js
       - run: node --check public/experiences.js
