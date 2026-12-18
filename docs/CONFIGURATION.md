@@ -14,6 +14,22 @@ Each experience has:
 
 The default experience is used for unrecognized hostnames and local development. The current example maps `requests.becksfamilyspectacular.com` to Christmas and `halloween.becksfamilyspectacular.com` to Halloween.
 
+## Runtime Experience Registry
+
+The checked-in `config/experiences.json` and per-experience show files remain the starter defaults. When the owner creates the first new experience, the application writes a private runtime registry to `data/experiences.json`. On later starts, that registry restores the full experience list, hostnames, metadata, and catalogs. Existing Christmas and Halloween entries are retained and imported into the registry; their stable IDs and show trigger environment-variable names are preserved.
+
+The owner dashboard can create an unlimited number of experiences. Each new experience receives:
+- A unique lowercase internal ID.
+- One dedicated hostname.
+- A category: holiday, seasonal, special event, or custom.
+- An independent empty show catalog and theme.
+- An always-open availability default.
+- Draft status until the owner explicitly publishes it.
+
+Draft experiences are not served by the guest-facing API. Publishing makes the guest API available at the configured hostname, but does not create DNS records or Cloudflare Tunnel routes. Configure those separately and test the hostname before sharing it. Unpublishing makes the guest API unavailable again.
+
+The runtime registry and settings are private files under `data/` and are excluded from Git. Back up the entire `data/` directory before migrating or replacing an installation.
+
 ## Visual owner editor
 
 After signing in at `/owner.html`, use **Experience designer** to select Christmas or Halloween and edit the guest-facing name, tagline, messages, decorative emojis, theme colors, and show catalog. Saving applies the new settings immediately to that experience.
