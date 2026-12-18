@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
-let experienceData=[];let archivedExperienceData=[];
+let experienceData=[];let archivedExperienceData=[];let controllerData=[];
 let selectedExperience=null;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function render(d){
@@ -54,11 +54,20 @@ function collectShows(){
 }
 async function loadExperiences(){
  const data=await api('/api/admin/experiences');experienceData=data.experiences||[];archivedExperienceData=data.archived||[];
+ const controllerResult=await api('/api/admin/controllers');controllerData=controllerResult.controllers||[];
+ $('editController').innerHTML=controllerData.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
+ renderControllers();
  $('archivedExperienceSelect').innerHTML=archivedExperienceData.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(x.id)+'</option>').join('')||'<option value="">No archived experiences</option>';
  $('restoreExperienceButton').disabled=!archivedExperienceData.length;
  $('experienceSelect').innerHTML=experienceData.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} — ${esc(x.tagline)}${x.published?'':' (DRAFT)'}</option>`).join('');
  if(experienceData.length){$('experienceSelect').value=experienceData[0].id;fillExperience(experienceData[0]);}
 }
+function renderControllers(){
+ $('controllerEditorList').innerHTML=controllerData.map((c,i)=>'<article class="show-editor-card" data-controller-index="'+i+'"><div class="editor-grid"><label>ID<input data-controller-field="id" value="'+esc(c.id)+'"></label><label>Name<input data-controller-field="name" value="'+esc(c.name)+'"></label><label>Host/IP<input data-controller-field="host" value="'+esc(c.host)+'"></label><label>HTTPS port<input data-controller-field="port" type="number" min="1" max="65535" value="'+Number(c.port)+'"></label></div></article>').join('');
+}
+function collectControllers(){return [...$('controllerEditorList').querySelectorAll('[data-controller-index]')].map(card=>{const c={};card.querySelectorAll('[data-controller-field]').forEach(i=>c[i.dataset.controllerField]=i.dataset.controllerField==='port'?Number(i.value):i.value.trim());return c;});}
+$('addControllerButton').onclick=()=>{const id=$('newControllerId').value.trim().toLowerCase(),name=$('newControllerName').value.trim(),host=$('newControllerHost').value.trim(),port=Number($('newControllerPort').value);if(!id||!name||!host||!port){$('controllerMessage').textContent='Complete all controller fields first.';return;}controllerData.push({id,name,host,port});renderControllers();$('editController').innerHTML=controllerData.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');$('newControllerId').value='';$('newControllerName').value='';$('newControllerHost').value='';$('controllerMessage').textContent='Controller added locally. Save controllers to persist.';};
+$('saveControllersButton').onclick=async()=>{try{const result=await api('/api/admin/controllers/save',{controllers:collectControllers()});controllerData=result.controllers;renderControllers();await loadExperiences();$('controllerMessage').textContent='Controllers saved.';}catch(e){$('controllerMessage').textContent=e.message;}};
 $('restoreExperienceButton').onclick=async()=>{const id=$('archivedExperienceSelect').value;if(!id)return;try{await api('/api/admin/experience/restore',{experienceId:id});await loadExperiences();$('editorMessage').textContent='Restored as an unpublished draft.';}catch(e){$('editorMessage').textContent=e.message;}};
 $('saveHostsButton').onclick=async()=>{if(!selectedExperience)return;const hosts=$('editHosts').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);try{const result=await api('/api/admin/experience/hosts',{experienceId:selectedExperience.id,hosts});await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);$('editorMessage').textContent='Hostnames saved. DNS and tunnel routing are separate steps.';}catch(e){$('editorMessage').textContent=e.message;}};
 $('duplicateExperienceButton').onclick=async()=>{if(!selectedExperience)return;const name=prompt('Name for the copy:',selectedExperience.name+' Copy');if(!name)return;const id=prompt('New URL ID (lowercase, use hyphens):',selectedExperience.id+'-copy');if(!id)return;const host=prompt('New dedicated hostname:');if(!host)return;try{const result=await api('/api/admin/experience/duplicate',{experienceId:selectedExperience.id,name,id,host});await loadExperiences();$('experienceSelect').value=result.experience.id;fillExperience(result.experience);$('editorMessage').textContent='Duplicate created as an unpublished draft.';}catch(e){$('editorMessage').textContent=e.message;}};
