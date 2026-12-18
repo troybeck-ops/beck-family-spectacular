@@ -314,12 +314,15 @@ const server = http.createServer(async (req,res)=>{
       if (state.queue.length >= MAX_QUEUE) return json(res,429,{error:'The request queue is full. Please try again in a little while.'});
       const body=await readBody(req), show=experience.shows.find(s=>s.id===body.showId);
       if (!show) return json(res,400,{error:'Please choose one of the available shows.'});
-      if (!geofence || !Number.isFinite(geofence.latitude) || !Number.isFinite(geofence.longitude)) return json(res,503,{error:'The show-request location has not been set up yet. Please let the host know.'});
-      const loc=body.location || {};
-      const lat=Number(loc.latitude), lon=Number(loc.longitude), accuracy=Number(loc.accuracy);
-      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return json(res,400,{error:'Please allow location access so we can confirm you are nearby.'});
-      if (!Number.isFinite(accuracy) || accuracy > MAX_GPS_ACCURACY_METERS) return json(res,403,{error:'We could not get an accurate location. Please try again outdoors with location services enabled.'});
-      if (distanceMeters(lat, lon, geofence.latitude, geofence.longitude) > geofenceRadiusFeet() * 0.3048) return json(res,403,{error:`You need to be within ${geofenceRadiusFeet()} feet of the show to request a song.`});
+      const testBypass = process.env.PLAYBACK_MODE === 'simulate' && process.env.TEST_BYPASS_GEOFENCE === 'true';
+      if (!testBypass) {
+        if (!geofence || !Number.isFinite(geofence.latitude) || !Number.isFinite(geofence.longitude)) return json(res,503,{error:'The show-request location has not been set up yet. Please let the host know.'});
+        const loc=body.location || {};
+        const lat=Number(loc.latitude), lon=Number(loc.longitude), accuracy=Number(loc.accuracy);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return json(res,400,{error:'Please allow location access so we can confirm you are nearby.'});
+        if (!Number.isFinite(accuracy) || accuracy > MAX_GPS_ACCURACY_METERS) return json(res,403,{error:'We could not get an accurate location. Please try again outdoors with location services enabled.'});
+        if (distanceMeters(lat, lon, geofence.latitude, geofence.longitude) > geofenceRadiusFeet() * 0.3048) return json(res,403,{error:`You need to be within ${geofenceRadiusFeet()} feet of the show to request a song.`});
+      }
       const device=String(body.deviceId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
       if (device.length < 16) return json(res,400,{error:'Please refresh the page and try again.'});
       const key=hash(clientIp(req)+'|'+device), now=Date.now(), previous=rate.get(key)||[];
