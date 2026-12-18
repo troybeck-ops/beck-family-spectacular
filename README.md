@@ -1,10 +1,11 @@
 # Becks Family Spectacular — Guest Request System
 
-A Node.js guest-request platform for Christmas light displays, featuring IllumiBot individual-show triggers, a serialized request queue, GPS geofencing and an owner dashboard.
+A reusable Node.js guest-request platform for seasonal light displays. One installation can serve multiple branded experiences (for example, Christmas and Halloween) from separate hostnames while coordinating playback through one serialized queue.
 
 ## Features
 
-- Guest show catalog with configurable descriptions, runtimes and artwork.
+- Multiple hostname-based experiences with independent guest branding and show catalogs.
+- Guest show catalogs with configurable descriptions, runtimes and artwork.
 - Individual IllumiBot trigger mapping for each show.
 - Serialized queue with estimated playback timing and owner retry controls.
 - GPS geofence with configurable 50–5,000 foot radius.
