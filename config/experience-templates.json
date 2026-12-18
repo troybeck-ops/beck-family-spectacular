@@ -1,0 +1,321 @@
+[
+  {
+    "id": "christmas",
+    "name": "Christmas",
+    "category": "holiday",
+    "description": "Festive lights, winter colors and holiday show starters.",
+    "defaults": {
+      "tagline": "Christmas Spectacular",
+      "welcomeMessage": "Pick a Christmas show and add a little magic to the neighborhood!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🎄 TAP A SHOW TO REQUEST IT! 🎄",
+      "footerMessage": "✦ MERRY CHRISTMAS FROM OUR FAMILY TO YOURS! ✦",
+      "mascotLeft": "🧝",
+      "mascotRight": "🎅",
+      "theme": {
+        "primary": "#ffcf45",
+        "background": "#06152b",
+        "accent": "#a91e2b"
+      }
+    },
+    "shows": [
+      {
+        "id": "christmas-classics",
+        "title": "Christmas Classics",
+        "subtitle": "",
+        "description": "Holiday favorites",
+        "durationSeconds": 180,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_CHRISTMAS_CLASSICS"
+      },
+      {
+        "id": "winter-wonderland",
+        "title": "Winter Wonderland",
+        "subtitle": "",
+        "description": "A festive winter light show",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_WINTER_WONDERLAND"
+      },
+      {
+        "id": "santa-workshop",
+        "title": "Santa's Workshop",
+        "subtitle": "",
+        "description": "A little North Pole magic",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_SANTA_WORKSHOP"
+      }
+    ]
+  },
+  {
+    "id": "halloween",
+    "name": "Halloween",
+    "category": "holiday",
+    "description": "Spooky purple and orange styling with Halloween show starters.",
+    "defaults": {
+      "tagline": "Halloween Spectacular",
+      "welcomeMessage": "Pick a Halloween show and add a little spooky magic!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🎃 TAP A SHOW TO REQUEST IT! 🎃",
+      "footerMessage": "✦ HAPPY HALLOWEEN FROM OUR FAMILY TO YOURS! ✦",
+      "mascotLeft": "👻",
+      "mascotRight": "🦇",
+      "theme": {
+        "primary": "#ff8a24",
+        "background": "#160b24",
+        "accent": "#6b2c91"
+      }
+    },
+    "shows": [
+      {
+        "id": "haunted-house",
+        "title": "The Haunted House",
+        "subtitle": "",
+        "description": "A spooky spectacular",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_HAUNTED_HOUSE"
+      },
+      {
+        "id": "monster-mash",
+        "title": "Monster Mash",
+        "subtitle": "",
+        "description": "A monster-sized dance party",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_MONSTER_MASH"
+      },
+      {
+        "id": "trick-or-treat",
+        "title": "Trick or Treat",
+        "subtitle": "",
+        "description": "Halloween fun for everyone",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_TRICK_OR_TREAT"
+      }
+    ]
+  },
+  {
+    "id": "fourth-of-july",
+    "name": "Fourth of July",
+    "category": "holiday",
+    "description": "Red, white and blue with fireworks and summer celebration starters.",
+    "defaults": {
+      "tagline": "Fourth of July Celebration",
+      "welcomeMessage": "Celebrate freedom, summer and a little neighborhood sparkle!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🇺🇸 TAP A SHOW TO REQUEST IT! 🇺🇸",
+      "footerMessage": "✦ HAPPY FOURTH OF JULY! ✦",
+      "mascotLeft": "⭐",
+      "mascotRight": "🎆",
+      "theme": {
+        "primary": "#ffffff",
+        "background": "#071b3b",
+        "accent": "#c6283d"
+      }
+    },
+    "shows": [
+      {
+        "id": "fireworks-finale",
+        "title": "Fireworks Finale",
+        "subtitle": "",
+        "description": "A patriotic fireworks celebration",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_FIREWORKS_FINALE"
+      },
+      {
+        "id": "stars-and-stripes",
+        "title": "Stars and Stripes",
+        "subtitle": "",
+        "description": "A red, white and blue spectacular",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_STARS_AND_STRIPES"
+      }
+    ]
+  },
+  {
+    "id": "birthday",
+    "name": "Birthday / Special Event",
+    "category": "special",
+    "description": "Bright, flexible celebration styling for birthdays and milestones.",
+    "defaults": {
+      "tagline": "Birthday Celebration",
+      "welcomeMessage": "Let's celebrate! Choose a show and make this moment special.",
+      "sectionTitle": "PICK THE PARTY",
+      "touchBanner": "🎉 TAP A SHOW TO CELEBRATE! 🎉",
+      "footerMessage": "✦ THANKS FOR CELEBRATING WITH US! ✦",
+      "mascotLeft": "🎂",
+      "mascotRight": "🎈",
+      "theme": {
+        "primary": "#ffd166",
+        "background": "#25104a",
+        "accent": "#4cc9f0"
+      }
+    },
+    "shows": [
+      {
+        "id": "birthday-dance-party",
+        "title": "Birthday Dance Party",
+        "subtitle": "",
+        "description": "Let's get this celebration started!",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_BIRTHDAY_DANCE_PARTY"
+      },
+      {
+        "id": "celebration-lights",
+        "title": "Celebration Lights",
+        "subtitle": "",
+        "description": "A show for a special day",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_CELEBRATION_LIGHTS"
+      }
+    ]
+  },
+  {
+    "id": "thanksgiving",
+    "name": "Thanksgiving",
+    "category": "holiday",
+    "description": "Warm autumn colors, harvest accents and gratitude-themed show starters.",
+    "defaults": {
+      "tagline": "Thanksgiving Celebration",
+      "welcomeMessage": "Gather around and enjoy a little autumn magic!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "🦃 TAP A SHOW TO REQUEST IT! 🍂",
+      "footerMessage": "✦ WISHING YOU A HAPPY THANKSGIVING! ✦",
+      "mascotLeft": "🍁",
+      "mascotRight": "🦃",
+      "theme": {
+        "primary": "#e6a23c",
+        "background": "#24150d",
+        "accent": "#8b3a22"
+      }
+    },
+    "shows": [
+      {
+        "id": "harvest-lights",
+        "title": "Harvest Lights",
+        "subtitle": "",
+        "description": "A warm autumn celebration",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_HARVEST_LIGHTS"
+      },
+      {
+        "id": "thankful-hearts",
+        "title": "Thankful Hearts",
+        "subtitle": "",
+        "description": "A show about gratitude and togetherness",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_THANKFUL_HEARTS"
+      }
+    ]
+  },
+  {
+    "id": "labor-day",
+    "name": "Labor Day",
+    "category": "seasonal",
+    "description": "Late-summer colors and a relaxed end-of-summer celebration.",
+    "defaults": {
+      "tagline": "Labor Day Celebration",
+      "welcomeMessage": "Enjoy the last sparkle of summer with us!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "☀️ TAP A SHOW TO REQUEST IT! 🎆",
+      "footerMessage": "✦ HAVE A GREAT LABOR DAY WEEKEND! ✦",
+      "mascotLeft": "☀️",
+      "mascotRight": "🎉",
+      "theme": {
+        "primary": "#ffc857",
+        "background": "#10243a",
+        "accent": "#e76f51"
+      }
+    },
+    "shows": [
+      {
+        "id": "summer-sendoff",
+        "title": "Summer Send-Off",
+        "subtitle": "",
+        "description": "One more celebration before fall",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_SUMMER_SENDOFF"
+      },
+      {
+        "id": "backyard-celebration",
+        "title": "Backyard Celebration",
+        "subtitle": "",
+        "description": "A fun end-of-summer show",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_BACKYARD_CELEBRATION"
+      }
+    ]
+  },
+  {
+    "id": "memorial-day",
+    "name": "Memorial Day",
+    "category": "holiday",
+    "description": "A respectful remembrance theme honoring those who gave their lives in service.",
+    "defaults": {
+      "tagline": "Memorial Day Remembrance",
+      "welcomeMessage": "Join us as we remember and honor the men and women who gave their lives in service.",
+      "sectionTitle": "REMEMBER & HONOR",
+      "touchBanner": "🇺🇸 IN HONOR OF THE FALLEN 🇺🇸",
+      "footerMessage": "✦ WE REMEMBER. WE HONOR. WE ARE GRATEFUL. ✦",
+      "mascotLeft": "🌺",
+      "mascotRight": "🇺🇸",
+      "theme": {
+        "primary": "#d7dce5",
+        "background": "#101b2d",
+        "accent": "#8f3541"
+      }
+    },
+    "shows": [
+      {
+        "id": "honor-and-remember",
+        "title": "Honor and Remember",
+        "subtitle": "",
+        "description": "A quiet tribute of remembrance",
+        "durationSeconds": 150,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_HONOR_AND_REMEMBER"
+      },
+      {
+        "id": "freedom-tribute",
+        "title": "A Tribute to Freedom",
+        "subtitle": "",
+        "description": "Honoring service and sacrifice",
+        "durationSeconds": 120,
+        "artwork": "/artwork/default-show.svg",
+        "webhookEnv": "WEBHOOK_TEMPLATE_FREEDOM_TRIBUTE"
+      }
+    ]
+  },
+  {
+    "id": "blank",
+    "name": "Blank Experience",
+    "category": "custom",
+    "description": "Neutral branding and an empty catalog—build everything yourself.",
+    "defaults": {
+      "tagline": "Your Special Experience",
+      "welcomeMessage": "Choose a show and make a little magic!",
+      "sectionTitle": "CHOOSE YOUR SHOW",
+      "touchBanner": "TAP A SHOW TO REQUEST IT!",
+      "footerMessage": "THANKS FOR BEING PART OF THE SHOW!",
+      "mascotLeft": "✨",
+      "mascotRight": "✨",
+      "theme": {
+        "primary": "#ffcf45",
+        "background": "#06152b",
+        "accent": "#a91e2b"
+      }
+    },
+    "shows": []
+  }
+]
