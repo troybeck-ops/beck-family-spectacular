@@ -22,7 +22,23 @@ If you already downloaded the project, open Terminal in that folder instead.
 
 ## 3. Create private settings
 
-Create your local environment file:
+### Guided setup for macOS
+
+From the project folder, run:
+
+    bash scripts/setup-mac.sh
+
+The guided script checks for macOS and Node.js 18+, asks for your owner PIN, IllumiBot local IP/hostname and HTTPS port, and time zone, then securely prompts for each show's IllumiBot trigger token without displaying it. It generates a random SESSION_SECRET and creates .env with owner-only file permissions.
+
+You may leave a show token blank and add it to .env later. The script will not overwrite an existing .env; if one already exists, it exits without changing it. It does not configure Cloudflare Tunnel, install background services or make router changes.
+
+At the end, you can choose to start the local server. You can also start it later with:
+
+    npm start
+
+### Manual setup
+
+For other operating systems, or if you prefer to configure settings yourself:
 
     cp .env.example .env
 
