@@ -77,3 +77,42 @@ test('restore rejects a single Windows separator before changing files', () => {
     assert.equal(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'), 'original');
   } finally { fs.rmSync(dir, { recursive:true, force:true }); }
 });
+
+
+test('restore refuses a data folder that is itself a symbolic link', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-root-link-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-root-outside-'));
+  const link = path.join(parent, 'data');
+  try {
+    fs.symlinkSync(outside, link, 'dir');
+    assert.throws(() => applyBackupFiles(link, {
+      'experiences.json':Buffer.from('{"experiences":[]}'),
+      'experience-settings.json':Buffer.from('{}'),
+      'controllers.json':Buffer.from('[{"id":"default"}]')
+    }), /real directory/);
+    assert.deepEqual(fs.readdirSync(outside), []);
+  } finally {
+    fs.rmSync(parent, { recursive:true, force:true });
+    fs.rmSync(outside, { recursive:true, force:true });
+  }
+});
+
+test('restore refuses a JSON target that is a symbolic link', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-target-link-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-target-outside-'));
+  try {
+    const outsideFile = path.join(outside, 'queue.json');
+    fs.writeFileSync(outsideFile, 'keep me');
+    fs.symlinkSync(outsideFile, path.join(dir, 'queue.json'));
+    assert.throws(() => applyBackupFiles(dir, {
+      'queue.json':Buffer.from('{"queue":[],"history":[]}'),
+      'experiences.json':Buffer.from('{"experiences":[]}'),
+      'experience-settings.json':Buffer.from('{}'),
+      'controllers.json':Buffer.from('[{"id":"default"}]')
+    }), /symbolic link/);
+    assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'keep me');
+  } finally {
+    fs.rmSync(dir, { recursive:true, force:true });
+    fs.rmSync(outside, { recursive:true, force:true });
+  }
+});
