@@ -97,7 +97,7 @@ function webhookCredential(name) {
   return String(webhookVault[name] || process.env[name] || '').trim();
 }
 function validWebhookEnvName(name) {
-  return /^WEBHOOK_[A-Z0-9_]{1,72}$/.test(String(name || ''));
+  return /^[A-Za-z][A-Za-z0-9_]{1,72}$/.test(String(name || ''));
 }
 
 function persistExperienceRegistry() {
@@ -233,7 +233,7 @@ function validateExperienceUpdate(body) {
     ids.add(id);
     if (!title || title.length > 80) throw new Error('Each show needs a title of 1–80 characters.');
     if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600) throw new Error('Show duration must be between 1 and 3,600 seconds.');
-    if (!validWebhookEnvName(webhookEnv)) throw new Error('Webhook mapping must use WEBHOOK_ followed by uppercase letters, numbers or underscores.');
+    if (!validWebhookEnvName(webhookEnv)) throw new Error('Webhook mapping must start with a letter and contain only letters, numbers or underscores.');
     if (!/^\/artwork\/(?:[a-z0-9][a-z0-9-]{1,59}\/)?[a-zA-Z0-9._-]+\.(svg|webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a valid file path under /artwork/.');
     const durationLabel = Math.floor(durationSeconds / 60) + ':' + String(durationSeconds % 60).padStart(2,'0');
     const short = (value, max) => String(value || '').trim().slice(0,max);
