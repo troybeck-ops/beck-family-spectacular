@@ -133,3 +133,28 @@ The queue and recent history are stored in data/queue.json. The server creates t
 - Request rate tracking and login lockout tracking are in memory and reset on server restart.
 
 Review and test any changes in your own environment before opening the service to the public.
+
+## Availability modes
+
+Every experience has an independent `availabilityMode`:
+
+- `always`: requests remain open.
+- `scheduled`: weekly windows in an IANA time zone, with optional start/end dates. Overnight windows and daylight-saving transitions are evaluated using local wall-clock time.
+- `manual`: the owner controls the `manualOpen` switch.
+- `legacy`: preserves the original 4:45 PM–10:00 PM schedule for existing sample experiences.
+
+New experiences default to always open. Existing Christmas and Halloween experiences retain legacy behavior unless an owner changes it. A schedule can contain up to four windows per weekday in the stored data model; the dashboard currently edits one window per weekday. The platform-wide pause control remains a separate emergency stop.
+
+## Central directory and hostname routing
+
+The central directory is available at `/experiences` and the JSON list at `/api/experiences`. Set `CENTRAL_HOSTS` to a comma-separated list of hostnames to serve the directory at the root path of a central hostname. Each published experience lists its dedicated hostname(s). Hostnames are application mappings only: DNS and HTTPS tunnel routes must be configured separately.
+
+Unknown hostnames no longer fall back to the Christmas experience. This prevents an unconfigured hostname from accidentally exposing the default guest page.
+
+## Controllers
+
+Controller records are stored privately in `data/controllers.json`. The owner dashboard supports adding and editing up to 20 IllumiBot controller records (name, ID, host and port) and assigning an experience to a controller. The controller assignment is captured on each queued request. Queue execution remains globally serialized for safety; multiple configured controllers are supported for routing, but do not yet play in parallel. Simulation mode never opens a controller connection.
+
+## Safe test mode
+
+For a second computer, use the `platform-v2-build` branch and `bash scripts/setup-test.sh`. It creates a private `.env` on port 8788 with `PLAYBACK_MODE=simulate`, so no IllumiBot requests are sent. Test-only geofence bypass is enabled only when both simulation mode and `TEST_BYPASS_GEOFENCE=true` are set. Never copy the production `.env` or `data/` directory into the test install. See [TEST_INSTALL.md](TEST_INSTALL.md).
