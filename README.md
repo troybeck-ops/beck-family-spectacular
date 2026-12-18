@@ -10,18 +10,23 @@ A Node.js guest-request platform for Christmas light displays, featuring IllumiB
 - GPS geofence with configurable 50–5,000 foot radius.
 - Owner sign-in, pause/resume, queue management and recent history.
 - Request window, queue-size and per-device rate limits.
+- Guided macOS setup script for creating a private environment file.
 
-## Quick start
+## Quick start on macOS
 
-Requirements: Node.js 18 or later and an IllumiBot controller reachable on the local network.
+Requirements: macOS, Node.js 18 or later, and an IllumiBot controller reachable on the local network.
 
-    git clone https://github.com/troybeck-ops/beck-family-spectacular.git
-    cd beck-family-spectacular
-    cp .env.example .env
+```bash
+git clone https://github.com/troybeck-ops/beck-family-spectacular.git
+cd beck-family-spectacular
+bash scripts/setup-mac.sh
+```
 
-Edit .env: set a private ADMIN_PIN, generate a strong SESSION_SECRET with `openssl rand -hex 32`, configure ILLUMIBOT_HOST and ILLUMIBOT_PORT, and add the matching token for each show. Then run:
+The guided setup asks for your owner PIN, IllumiBot local address and show trigger tokens. It generates the session secret and creates a private `.env` file without overwriting an existing one. You can leave individual show tokens blank and add them later. At the end, choose whether to start the local server.
 
-    npm start
+The script does not install Cloudflare Tunnel, create background services or configure your router. Public guest access and GPS geofencing still require a separately configured HTTPS tunnel or reverse proxy. See the [first-time setup walkthrough](docs/FIRST_TIME_SETUP.md).
+
+For manual setup or non-macOS hosts, copy `.env.example` to `.env`, configure the values, then run `npm start`.
 
 Open http://localhost:8787 on the host computer. The owner dashboard is at /owner.html.
 
@@ -48,6 +53,8 @@ Open http://localhost:8787 on the host computer. The owner dashboard is at /owne
     │   ├── FIRST_TIME_SETUP.md
     │   └── INSTALLATION.md
     ├── public/
+    ├── scripts/
+    │   └── setup-mac.sh
     ├── .env.example
     ├── .gitignore
     ├── LICENSE
