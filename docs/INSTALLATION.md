@@ -1,7 +1,7 @@
 # Becks Family Spectacular
 ## Installation, Configuration & Deployment Guide
 
-Version 1.0
+Version 1.1
 
 This guide documents the current repository implementation so other Christmas-light-show operators can adapt it to their own displays.
 
@@ -17,6 +17,7 @@ The application is a Node.js guest-request server with a public show catalog, an
 - .env: private credentials and runtime configuration. Never commit this file.
 - data/queue.json: runtime queue and recent history, created automatically.
 - data/geofence.json: owner-configured home coordinates and radius, created automatically.
+- scripts/setup-mac.sh: optional guided macOS first-time setup.
 
 ## Requirements
 
@@ -28,6 +29,20 @@ The application is a Node.js guest-request server with a public show catalog, an
 - No third-party npm packages are required by the current application.
 
 ## Install
+
+### Guided macOS setup
+
+Clone the repository and run the guided setup:
+
+    git clone https://github.com/troybeck-ops/beck-family-spectacular.git
+    cd beck-family-spectacular
+    bash scripts/setup-mac.sh
+
+The script checks the host and Node.js version, prompts for the owner PIN and IllumiBot settings, generates SESSION_SECRET, and creates .env with restrictive permissions. It prompts for each configured show's IllumiBot token without echoing the value. Blank tokens can be added later.
+
+The script exits without changes if .env already exists. It does not install Cloudflare Tunnel, create background services, or modify router settings.
+
+### Manual setup
 
 Clone the repository:
 
