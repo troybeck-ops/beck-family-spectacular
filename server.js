@@ -307,7 +307,7 @@ const server = http.createServer(async (req,res)=>{
       return json(res,404,{error:'This hostname is not configured.'});
     }
     if (experience && experience.archived) return json(res,404,{error:'This experience is unavailable.'});
-    if (experience && experience.published === false && ['/api/site','/api/shows','/api/status','/api/requests'].includes(url.pathname)) return json(res,404,{error:'This experience is not published yet.'});
+    if (experience && experience.published === false && ['/api/site','/api/shows','/api/status','/api/requests'].includes(url.pathname) && !(process.env.PLAYBACK_MODE === 'simulate' && url.searchParams.get('experience') === experience.id)) return json(res,404,{error:'This experience is not published yet.'});
     if (req.method==='GET' && url.pathname==='/api/site') return json(res,200,{id:experience.id,name:experience.name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme || {},availabilityMode:experience.availabilityMode||'legacy'});
     if (req.method==='GET' && url.pathname==='/api/shows') return json(res,200,{shows:safeShows(experience)});
     if (req.method==='GET' && url.pathname==='/api/status') return json(res,200,publicStatus(experience));
