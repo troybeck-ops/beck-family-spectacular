@@ -7,7 +7,23 @@ const https = require('https');
 const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = require('./lib/availability');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
+
+function loadEnvFile() {
+  const file = path.join(ROOT, '.env');
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const t = line.trim(); if (!t || t.startsWith('#')) continue;
+    const i = t.indexOf('='); if (i < 1) continue;
+    const k = t.slice(0, i).trim(), v = t.slice(i + 1).trim();
+    if (!process.env[k]) process.env[k] = v;
+  }
+}
+loadEnvFile();
 const PORT = Number(process.env.PORT || 8787);
+const DESKTOP_MODE = process.env.DESKTOP_APP === 'true';
+const SERVER_HOST = DESKTOP_MODE ? '127.0.0.1' : '0.0.0.0';
+const DATA_DIR = process.env.APP_DATA_DIR ? path.resolve(process.env.APP_DATA_DIR) : path.join(ROOT, 'data');
+const USER_ARTWORK_DIR = path.join(DATA_DIR, 'artwork');
 const experienceConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experiences.json'), 'utf8'));
 const experienceTemplates = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experience-templates.json'), 'utf8'));
 const experiences = experienceConfig.experiences.map(item => ({
@@ -23,7 +39,6 @@ function isCentralHost(req) {
   const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
   return String(process.env.CENTRAL_HOSTS || '').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).includes(hostname);
 }
-const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'queue.json');
 const EXPERIENCE_REGISTRY_FILE = path.join(DATA_DIR, 'experiences.json');
 const GEOFENCE_FILE = path.join(DATA_DIR, 'geofence.json');
@@ -37,17 +52,7 @@ function geofenceRadiusFeet() {
 }
 const MAX_GPS_ACCURACY_METERS = 50;
 
-function loadEnvFile() {
-  const file = path.join(ROOT, '.env');
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const t = line.trim(); if (!t || t.startsWith('#')) continue;
-    const i = t.indexOf('='); if (i < 1) continue;
-    const k = t.slice(0, i).trim(), v = t.slice(i + 1).trim();
-    if (!process.env[k]) process.env[k] = v;
-  }
-}
-loadEnvFile();
+
 const ADMIN_PIN = process.env.ADMIN_PIN || '';
 const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET) {
@@ -280,9 +285,17 @@ async function processQueue() {
 
 function serveStatic(req,res) {
   let pathname; try { pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname); } catch { return json(res,400,{error:'Bad URL'}); }
-  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  const file = path.resolve(PUBLIC, relative);
-  if (!file.startsWith(PUBLIC + path.sep)) return json(res,403,{error:'Forbidden'});
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\\/+/, '');
+  let file;
+  if (pathname.startsWith('/artwork/')) {
+    const artworkRelative = pathname.slice('/artwork/'.length);
+    const overrideFile = path.resolve(USER_ARTWORK_DIR, artworkRelative);
+    if (!overrideFile.startsWith(USER_ARTWORK_DIR + path.sep)) return json(res,403,{error:'Forbidden'});
+    file = fs.existsSync(overrideFile) ? overrideFile : path.resolve(PUBLIC, relative);
+  } else {
+    file = path.resolve(PUBLIC, relative);
+  }
+  if (!file.startsWith(PUBLIC + path.sep) && !file.startsWith(USER_ARTWORK_DIR + path.sep)) return json(res,403,{error:'Forbidden'});
   fs.readFile(file,(err,data)=>{ if(err)return json(res,404,{error:'Not found'}); const ext=path.extname(file).toLowerCase(); const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'}; res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"}); res.end(data); });
 }
 
@@ -409,7 +422,7 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         const valid=(mime==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||(mime==='image/jpeg'&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)||(mime==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP');
         if(!valid)return json(res,400,{error:'The uploaded file does not match its image type.'});
         const ext=mime==='image/png'?'png':mime==='image/jpeg'?'jpg':'webp',filename='custom-'+crypto.randomUUID()+'.'+ext;
-        const artworkDir=path.join(PUBLIC,'artwork',experienceId);fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
+        const artworkDir=path.join(USER_ARTWORK_DIR,experienceId);fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
         return json(res,201,{ok:true,artwork:'/artwork/'+experienceId+'/'+filename});
       }
       if (req.method==='GET' && url.pathname==='/api/admin/experience/templates') return json(res,200,{templates:experienceTemplates.map(({id,name,category,description})=>({id,name,category,description}))});
@@ -534,4 +547,4 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
     return json(res,404,{error:'Not found'});
   } catch(e) { return json(res,400,{error:e.message||'Request could not be processed.'}); }
 });
-server.listen(PORT,'0.0.0.0',()=>{ console.log('\nBeck Family Christmas Guest Request System v0.3'); console.log(`On this Mac: http://localhost:${PORT}`); for(const list of Object.values(os.networkInterfaces()))for(const item of list||[])if(item.family==='IPv4'&&!item.internal)console.log(`On your home network: http://${item.address}:${PORT}`); console.log('\nIllumiBot guest-request playback integration is enabled when webhook tokens are configured.'); if(!ADMIN_PIN||!SESSION_SECRET)console.log('Set ADMIN_PIN and SESSION_SECRET in .env to enable owner dashboard.'); processQueue(); });
+server.listen(PORT,SERVER_HOST,()=>{ console.log('\nBeck Family Christmas Guest Request System v0.3'); console.log(`On this Mac: http://localhost:${PORT}`); if(!DESKTOP_MODE)for(const list of Object.values(os.networkInterfaces()))for(const item of list||[])if(item.family==='IPv4'&&!item.internal)console.log(`On your home network: http://${item.address}:${PORT}`); console.log('\nIllumiBot guest-request playback integration is enabled when webhook tokens are configured.'); if(!ADMIN_PIN||!SESSION_SECRET)console.log('Set ADMIN_PIN and SESSION_SECRET in .env to enable owner dashboard.'); processQueue(); });
