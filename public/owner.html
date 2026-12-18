@@ -7,6 +7,12 @@
 <section id="dashboard" class="owner-panel" hidden>
 <div class="owner-actions"><button id="pauseButton" class="back-button">PAUSE REQUESTS</button><button id="clearButton" class="back-button danger">CLEAR QUEUE</button><button id="logoutButton" class="back-button">SIGN OUT</button></div>
 <div class="owner-status" id="ownerStatus"></div>
+<section class="owner-panel" style="margin:14px 0;padding:16px">
+<h2>Encrypted backup</h2>
+<p class="small-note">Create a password-protected backup of your experiences, settings, controllers, guest queue, uploaded artwork, and saved webhook credentials. Keep the password somewhere safe; it cannot be recovered for you.</p>
+<div class="editor-grid"><label>Backup password (12–1024 characters)<input id="backupPassword" type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="Create a strong backup password"></label></div>
+<div class="editor-save-row"><span id="backupMessage" role="status"></span><button id="exportBackupButton" class="back-button" type="button">DOWNLOAD ENCRYPTED BACKUP</button></div>
+</section>
 <section class="owner-panel editor-panel">
 <h2>Experience Manager</h2><p>Create unlimited holiday, seasonal, special-event and custom experiences. Each gets its own catalog and hostname. New experiences start as drafts and are always-open by default.</p>
 <div class="editor-grid">
