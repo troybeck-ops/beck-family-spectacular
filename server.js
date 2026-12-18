@@ -378,7 +378,7 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='POST' && url.pathname==='/api/admin/artwork/upload') {
-        const body=await readBody(req,5*1024*1024),experienceId=String(body.experienceId||''),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64/, '');
+        const body=await readBody(req,5*1024*1024),experienceId=String(body.experienceId||''),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64,/,'');
         if(!experiences.some(x=>x.id===experienceId&&!x.archived))return json(res,400,{error:'Choose a valid experience before uploading artwork.'});
         if(!['image/png','image/jpeg','image/webp'].includes(mime)||!encoded||!/^[A-Za-z0-9+/]+=*$/.test(encoded))return json(res,400,{error:'Upload a PNG, JPEG or WebP image.'});
         const buffer=Buffer.from(encoded,'base64');
