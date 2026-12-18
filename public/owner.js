@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 async function api(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
-let experienceData=[];let archivedExperienceData=[];let controllerData=[];
+let experienceData=[];let archivedExperienceData=[];let controllerData=[];let templateData=[];
 let selectedExperience=null;
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function render(d){
@@ -59,6 +59,10 @@ function collectShows(){
 }
 async function loadExperiences(){
  const data=await api('/api/admin/experiences');experienceData=data.experiences||[];archivedExperienceData=data.archived||[];
+ const templateResult=await api('/api/admin/experience/templates');templateData=templateResult.templates||[];
+ $('newExperienceTemplate').innerHTML=templateData.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('');
+ const selectedTemplate=templateData.find(t=>t.id===$('newExperienceTemplate').value)||templateData.find(t=>t.id==='blank');
+ $('templateDescription').textContent=selectedTemplate?.description||'Choose a starting template.';
  const controllerResult=await api('/api/admin/controllers');controllerData=controllerResult.controllers||[];
  $('editController').innerHTML=controllerData.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('');
  renderControllers();
@@ -96,14 +100,16 @@ $('togglePublishButton').onclick=async()=>{
  }catch(e){$('publishMessage').textContent=e.message;}
  finally{button.disabled=false;}
 };
+$('newExperienceTemplate').onchange=()=>{const t=templateData.find(x=>x.id===$('newExperienceTemplate').value);if(t){$('newExperienceCategory').value=t.category;$('templateDescription').textContent=t.description;}};
 $('createExperienceButton').onclick=async()=>{
  const name=$('newExperienceName').value.trim();
  const id=$('newExperienceId').value.trim().toLowerCase();
  const category=$('newExperienceCategory').value;
  const host=$('newExperienceHost').value.trim().toLowerCase();
+ const templateId=$('newExperienceTemplate').value;
  const button=$('createExperienceButton');button.disabled=true;
  try{
-  const result=await api('/api/admin/experience/create',{name,id,category,host});
+  const result=await api('/api/admin/experience/create',{name,id,category,host,templateId});
   $('newExperienceName').value='';$('newExperienceId').value='';$('newExperienceHost').value='';
   await loadExperiences();
   $('experienceSelect').value=result.experience.id;fillExperience(result.experience);
