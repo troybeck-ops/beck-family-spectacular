@@ -285,7 +285,7 @@ async function processQueue() {
 
 function serveStatic(req,res) {
   let pathname; try { pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname); } catch { return json(res,400,{error:'Bad URL'}); }
-  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\\/+/, '');
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   let file;
   if (pathname.startsWith('/artwork/')) {
     const artworkRelative = pathname.slice('/artwork/'.length);
