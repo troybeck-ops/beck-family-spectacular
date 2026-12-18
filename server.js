@@ -5,6 +5,9 @@ const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
 const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = require('./lib/availability');
+const { createBackup, openBackup, MAX_ARCHIVE_BYTES } = require('./lib/backup-archive');
+const { validatePortableFiles, validateWebhookCredentials } = require('./lib/backup-data');
+const { applyBackupFiles } = require('./lib/backup-restore');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 
@@ -552,6 +555,37 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
+      if (req.method==='POST' && url.pathname==='/api/admin/backup/export') {
+        assertWebhookVaultHealthy();
+        const body = await readBody(req, 4096);
+        const password = String(body.password || '');
+        const files = {};
+        for (const file of ['queue.json','experiences.json','experience-settings.json','controllers.json','geofence.json']) {
+          const full = path.join(DATA_DIR, file);
+          if (fs.existsSync(full)) files[file] = fs.readFileSync(full);
+        }
+        files['experiences.json'] ||= Buffer.from(JSON.stringify({defaultExperience:experienceConfig.defaultExperience,experiences}, null, 2));
+        files['experience-settings.json'] ||= Buffer.from(JSON.stringify(experienceSettings, null, 2));
+        files['controllers.json'] ||= Buffer.from(JSON.stringify(controllers, null, 2));
+        files['queue.json'] ||= Buffer.from(JSON.stringify(state, null, 2));
+        files['webhook-credentials.json'] = Buffer.from(JSON.stringify(webhookVault, null, 2));
+        if (fs.existsSync(USER_ARTWORK_DIR)) {
+          const walk = (dir, prefix='artwork') => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+              const full = path.join(dir, entry.name), relative = prefix + '/' + entry.name;
+              if (entry.isSymbolicLink()) throw new Error('Artwork backup cannot include symbolic links.');
+              if (entry.isDirectory()) walk(full, relative);
+              else if (entry.isFile() && /\\.(png|jpe?g|webp)$/i.test(entry.name)) files[relative] = fs.readFileSync(full);
+            }
+          };
+          walk(USER_ARTWORK_DIR);
+        }
+        const validated = validatePortableFiles(files);
+        validateWebhookCredentials(webhookVault);
+        const archive = createBackup(files, password, {app:'Beck Family Spectacular',version:1});
+        res.writeHead(200, {'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="beck-family-spectacular-backup.bfsbackup"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        return res.end(archive);
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/artwork/upload') {
         const body=await readBody(req,5*1024*1024),experienceId=String(body.experienceId||''),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64,/,'');
         if(!experiences.some(x=>x.id===experienceId&&!x.archived))return json(res,400,{error:'Choose a valid experience before uploading artwork.'});
