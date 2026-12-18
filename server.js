@@ -55,6 +55,68 @@ const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1
 
 function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
 fs.mkdirSync(DATA_DIR, { recursive: true });
+const EXPERIENCE_SETTINGS_FILE = path.join(DATA_DIR, 'experience-settings.json');
+let experienceSettings = {};
+try { experienceSettings = JSON.parse(fs.readFileSync(EXPERIENCE_SETTINGS_FILE, 'utf8')); } catch {}
+function applyExperienceSettings() {
+  for (const experience of experiences) {
+    const saved = experienceSettings[experience.id];
+    if (!saved || typeof saved !== 'object') continue;
+    for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight']) {
+      if (typeof saved[key] === 'string') experience[key] = saved[key];
+    }
+    if (saved.theme && typeof saved.theme === 'object') experience.theme = { ...experience.theme, ...saved.theme };
+    if (Array.isArray(saved.shows)) experience.shows = saved.shows;
+  }
+}
+applyExperienceSettings();
+function persistExperienceSettings() {
+  const temp = EXPERIENCE_SETTINGS_FILE + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(experienceSettings, null, 2), { mode: 0o600 });
+  fs.renameSync(temp, EXPERIENCE_SETTINGS_FILE);
+}
+function ownerExperienceList() {
+  return experiences.map(x => ({
+    id:x.id,name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
+    sectionTitle:x.sectionTitle,touchBanner:x.touchBanner,footerMessage:x.footerMessage,
+    mascotLeft:x.mascotLeft,mascotRight:x.mascotRight,theme:x.theme || {},
+    shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv}))
+  }));
+}
+function validateExperienceUpdate(body) {
+  const experience = experiences.find(x => x.id === body.experienceId);
+  if (!experience) throw new Error('Unknown experience.');
+  const textFields = ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight'];
+  const result = {};
+  for (const key of textFields) {
+    const value = String(body[key] ?? '').trim();
+    if (!value || value.length > (key === 'welcomeMessage' || key === 'footerMessage' ? 240 : 100)) throw new Error('Please complete each branding field (maximum 100 characters, or 240 for messages).');
+    result[key] = value;
+  }
+  const theme = body.theme || {};
+  const color = value => /^#[0-9a-fA-F]{6}$/.test(String(value || ''));
+  if (!color(theme.primary) || !color(theme.background) || !color(theme.accent)) throw new Error('Theme colors must be six-digit hex colors, such as #ff8800.');
+  result.theme = { primary:theme.primary, background:theme.background, accent:theme.accent };
+  if (!Array.isArray(body.shows) || body.shows.length > 30) throw new Error('A catalog can contain up to 30 shows.');
+  const ids = new Set();
+  result.shows = body.shows.map(show => {
+    const id = String(show.id || '').trim();
+    const title = String(show.title || '').trim();
+    const durationSeconds = Number(show.durationSeconds);
+    const webhookEnv = String(show.webhookEnv || '').trim();
+    const artwork = String(show.artwork || '').trim();
+    if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(id) || ids.has(id)) throw new Error('Each show needs a unique lowercase ID using letters, numbers, and hyphens.');
+    ids.add(id);
+    if (!title || title.length > 80) throw new Error('Each show needs a title of 1–80 characters.');
+    if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600) throw new Error('Show duration must be between 1 and 3,600 seconds.');
+    if (!/^[A-Z][A-Z0-9_]{2,79}$/.test(webhookEnv)) throw new Error('Webhook mapping must be an environment-variable name, not a token value.');
+    if (!/^\/artwork\/[a-zA-Z0-9._-]+\.(webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a file path under /artwork/.');
+    const durationLabel = Math.floor(durationSeconds / 60) + ':' + String(durationSeconds % 60).padStart(2,'0');
+    const short = (value, max) => String(value || '').trim().slice(0,max);
+    return { id,title,subtitle:short(show.subtitle,100),description:short(show.description,240),durationSeconds,durationLabel,artwork,webhookEnv };
+  });
+  return { experience, result };
+}
 let state = initialState();
 try { state = { ...initialState(), ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
 function persist() { fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2)); }
@@ -262,7 +324,16 @@ const server = http.createServer(async (req,res)=>{
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
-      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(),queue:state.queue.map(({id,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
+      if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList()});
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/save') {
+        const body = await readBody(req);
+        const { experience, result } = validateExperienceUpdate(body);
+        experienceSettings[experience.id] = result;
+        persistExperienceSettings();
+        for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight','theme','shows']) experience[key] = result[key];
+        return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
+      }
+      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(),queue:state.queue.map(({id,experienceId,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,experienceId,experienceName:experiences.find(x=>x.id===experienceId)?.name || 'Christmas',showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/set') { const body=await readBody(req); const latitude=Number(body.latitude), longitude=Number(body.longitude), accuracy=Number(body.accuracy); if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180) return json(res,400,{error:'A valid GPS location is required.'}); if(!Number.isFinite(accuracy)||accuracy > MAX_GPS_ACCURACY_METERS) return json(res,400,{error:'GPS accuracy must be 50 meters or better. Try again outdoors.'}); geofence={...(geofence||{}),latitude,longitude,radiusFeet:geofenceRadiusFeet(),updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceEnabled:true,geofenceRadiusFeet:geofenceRadiusFeet()}); }
       if (req.method==='POST' && url.pathname==='/api/admin/geofence/radius') { const body=await readBody(req); const radiusFeet=Number(body.radiusFeet); if(!Number.isInteger(radiusFeet)||radiusFeet<MIN_GEOFENCE_RADIUS_FEET||radiusFeet>MAX_GEOFENCE_RADIUS_FEET) return json(res,400,{error:`Choose a whole-number radius from ${MIN_GEOFENCE_RADIUS_FEET} to ${MAX_GEOFENCE_RADIUS_FEET} feet.`}); geofence={...(geofence||{}),radiusFeet,updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceRadiusFeet:radiusFeet,geofenceEnabled:Number.isFinite(geofence.latitude)&&Number.isFinite(geofence.longitude)}); }
       if (req.method==='POST' && url.pathname==='/api/admin/pause') { state.paused=true; persist(); return json(res,200,{ok:true,...publicStatus()}); }
