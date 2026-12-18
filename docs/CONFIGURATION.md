@@ -1,14 +1,28 @@
 # Configuration reference
 
-This document explains the main settings in the repository and how to adapt them for another display.
+This project supports multiple guest-facing experiences from one application. The active experience is selected by the hostname used by the visitor.
 
-## Show catalog: config/shows.json
+## Experiences: config/experiences.json
 
-The catalog is a JSON array. Each show entry contains:
+Each experience has:
+- `id`: stable internal identifier saved with each guest request.
+- `hosts`: exact hostnames that select this experience.
+- `name`, `tagline`, `welcomeMessage`, `sectionTitle`, `touchBanner`, `footerMessage`: guest-facing copy.
+- `mascotLeft` and `mascotRight`: optional decorative characters.
+- `theme`: basic theme color tokens.
+- `showsFile`: path to that experience's show catalog.
+
+The default experience is used for unrecognized hostnames and local development. The current example maps `requests.becksfamilyspectacular.com` to Christmas and `halloween.becksfamilyspectacular.com` to Halloween.
+
+## Show catalogs
+
+Christmas currently uses `config/shows.json`. Halloween uses `config/halloween-shows.json`, which starts empty until its shows are configured.
+
+Each show entry contains:
 
 | Property | Meaning |
 | --- | --- |
-| id | Unique stable identifier used by the browser and server |
+| id | Unique stable identifier within its experience |
 | title | Public-facing show name |
 | subtitle | Short supporting text |
 | description | Description shown before a guest submits a request |
@@ -17,9 +31,9 @@ The catalog is a JSON array. Each show entry contains:
 | artwork | Image path relative to public/ |
 | webhookEnv | Exact environment-variable name containing this show's IllumiBot token |
 
-To add a show, create its IllumiBot trigger, add a unique object to the JSON array, add the matching environment variable to your private .env, and place the artwork under public/. Keep durationSeconds and durationLabel consistent. Validate JSON syntax before restarting the server.
+To add a show, create its IllumiBot trigger, add a unique object to the appropriate catalog, add the matching environment variable to your private `.env`, and place the artwork under `public/`. Keep durationSeconds and durationLabel consistent. Validate JSON syntax before restarting the server.
 
-### Current sample catalog
+### Christmas sample catalog
 
 | Public title | Runtime | IllumiBot token variable |
 | --- | ---: | --- |
@@ -33,7 +47,13 @@ To add a show, create its IllumiBot trigger, add a unique object to the JSON arr
 | 12 Pains of Christmas | 3:41 | WEBHOOK_12_PAINS |
 | A Very Merry Wipeout! | 0:28 | WEBHOOK_MAN_FALLING |
 
-The final show intentionally uses the existing IllumiBot trigger variable WEBHOOK_MAN_FALLING even though its guest-facing title is “A Very Merry Wipeout!”. Do not rename that variable unless the matching server configuration is changed too.
+The final show intentionally uses the existing IllumiBot trigger variable WEBHOOK_MAN_FALLING even though its guest-facing title is “A Very Merry Wipeout!”.
+
+## Queue behavior across experiences
+
+All experiences share one serialized playback queue because they currently use the same physical IllumiBot controller. Each request retains its experience ID, so the server resolves the correct catalog and private trigger mapping when it reaches the front of the queue. Guests see only the queue entries for the hostname they are visiting; the owner dashboard sees the combined queue.
+
+The queue limit, pause control, request window, rate limits and geofence are currently shared across experiences. The geofence is also shared because the examples represent one physical display location.
 
 ## Environment variables
 
@@ -46,7 +66,7 @@ All private settings belong in .env in the project root. The repository includes
 | PORT | 8787 | HTTP port for the Node.js application |
 | TIME_ZONE | America/Chicago | Time zone used for request hours |
 | REQUESTS_ALWAYS_OPEN | false | true bypasses the normal daily request window |
-| MAX_QUEUE | 10 | Maximum number of queued requests |
+| MAX_QUEUE | 10 | Maximum combined queue size across experiences |
 | REQUESTS_PER_DEVICE_PER_NIGHT | 5 | Per-device request allowance in a rolling 24-hour window |
 | ILLUMIBOT_HOST | 10.0.0.174 | IllumiBot local network host; override for your installation |
 | ILLUMIBOT_PORT | 8843 | IllumiBot HTTPS port |
@@ -75,6 +95,7 @@ The queue and recent history are stored in data/queue.json. The server creates t
 
 - Do not commit .env, data/*.json, IllumiBot tokens, tunnel credentials or home coordinates.
 - The server binds to 0.0.0.0 so it can be reached on the local network. Put it behind a trusted HTTPS tunnel or reverse proxy for public guest access.
+- Configure each experience hostname in your HTTPS tunnel or reverse proxy to route to this same application and port. Adding a hostname to experiences.json alone does not create DNS or tunnel routing.
 - Do not expose IllumiBot's local HTTPS trigger port publicly.
 - The current IllumiBot HTTPS client disables certificate validation. Keep that connection on a trusted local network.
 - Owner login is rate-limited to five incorrect attempts per IP during a 15-minute window; a lockout lasts 15 minutes.
