@@ -43,8 +43,13 @@ function renderShows(shows){
  <label>Show title<input data-field="title" maxlength="80" value="${esc(s.title)}"></label><label>Show ID<input data-field="id" maxlength="60" value="${esc(s.id)}"></label>
  <label>Duration (seconds)<input data-field="durationSeconds" type="number" min="1" max="3600" value="${Number(s.durationSeconds)||1}"></label><label>Subtitle<input data-field="subtitle" maxlength="100" value="${esc(s.subtitle)}"></label>
  <label>Description<input data-field="description" maxlength="240" value="${esc(s.description)}"></label><label>Artwork path<input data-field="artwork" value="${esc(s.artwork)}" placeholder="/artwork/show-1.webp"></label>
- <label>Webhook .env name<input data-field="webhookEnv" maxlength="80" value="${esc(s.webhookEnv)}"></label>
+ <label>Webhook .env name<input data-field="webhookEnv" maxlength="80" value="${esc(s.webhookEnv)}"></label><label>Upload artwork<input data-artwork-file type="file" accept="image/png,image/jpeg,image/webp"></label><button class="back-button" type="button" data-upload-artwork="${i}">UPLOAD ARTWORK</button>
  </div></article>`).join('')||'<p>No shows yet. Add your first show when you are ready.</p>';
+ document.querySelectorAll('[data-upload-artwork]').forEach(button=>button.onclick=async()=>{
+  const card=button.closest('.show-editor-card'),file=card.querySelector('[data-artwork-file]').files[0];if(!file)return alert('Choose an image first.');
+  if(file.size>3*1024*1024)return alert('Artwork must be smaller than 3 MB.');
+  const reader=new FileReader();reader.onload=async()=>{button.disabled=true;try{const result=await api('/api/admin/artwork/upload',{mime:file.type,data:reader.result});card.querySelector('[data-field="artwork"]').value=result.artwork;button.textContent='UPLOADED';}catch(e){alert(e.message);}finally{button.disabled=false;}};reader.readAsDataURL(file);
+ });
  document.querySelectorAll('[data-delete-show]').forEach(b=>b.onclick=()=>{const index=Number(b.dataset.deleteShow);const current=collectShows();current.splice(index,1);renderShows(current);});
 }
 function collectShows(){
