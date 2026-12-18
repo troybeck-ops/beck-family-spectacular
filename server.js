@@ -127,7 +127,7 @@ function experiencePublishReadiness(experience) {
     const value = String(host || '').trim().toLowerCase();
     return value && value !== 'localhost' && value !== '127.0.0.1' && value !== '::1' &&
       !value.endsWith('.localhost') && !value.endsWith('.local') &&
-      !value.endsWith('.example') && value !== 'example.com' && value !== 'www.example.com' &&
+      !value.endsWith('.example') && value !== 'example.com' && value.endsWith('.example.com') === false && value !== 'www.example.com' &&
       /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/.test(value) && value.includes('.') &&
       !value.split('.').some(label => !label || label.length > 63 || label.startsWith('-') || label.endsWith('-'));
   });
