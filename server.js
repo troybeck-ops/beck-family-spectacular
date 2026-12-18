@@ -35,7 +35,7 @@ const experiences = experienceConfig.experiences.map(item => ({
   ...item,
   shows: JSON.parse(fs.readFileSync(path.join(ROOT, item.showsFile), 'utf8'))
 }));
-const defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
+let defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
 function resolveExperience(req) {
   const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
   return experiences.find(item => (item.hosts || []).some(host => String(host).toLowerCase() === hostname)) || null;
@@ -555,6 +555,53 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
+      if (req.method==='POST' && url.pathname==='/api/admin/backup/restore') {
+        assertWebhookVaultHealthy();
+        const body = await readBody(req, 36 * 1024 * 1024);
+        const password = String(body.password || '');
+        const encoded = String(body.archive || '');
+        if (!encoded || encoded.length > 34 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return json(res,400,{error:'Choose a valid Beck Family Spectacular backup file.'});
+        const archive = Buffer.from(encoded, 'base64');
+        if (archive.length > MAX_ARCHIVE_BYTES) return json(res,400,{error:'Backup file is larger than the 25 MB limit.'});
+        const opened = openBackup(archive, password);
+        if (!Object.prototype.hasOwnProperty.call(opened.files, 'webhook-credentials.json')) return json(res,400,{error:'This backup does not contain its encrypted webhook credential payload.'});
+        const credentialData = JSON.parse(opened.files['webhook-credentials.json'].toString('utf8'));
+        validateWebhookCredentials(credentialData);
+        const portableFiles = {...opened.files};
+        delete portableFiles['webhook-credentials.json'];
+        const checked = validatePortableFiles(opened.files);
+        if (!checked.parsed['experiences.json'] || !checked.parsed['experience-settings.json'] || !checked.parsed['controllers.json']) throw new Error('Backup is missing required application settings.');
+        const oldVault = webhookVault;
+        const oldVaultFile = fs.existsSync(WEBHOOK_VAULT_FILE) ? fs.readFileSync(WEBHOOK_VAULT_FILE) : null;
+        try {
+          webhookVault = credentialData;
+          persistWebhookVault();
+          applyBackupFiles(DATA_DIR, portableFiles);
+        } catch (error) {
+          webhookVault = oldVault;
+          try {
+            if (oldVaultFile) {
+              const rollbackTemp = WEBHOOK_VAULT_FILE + '.rollback';
+              fs.writeFileSync(rollbackTemp, oldVaultFile, {mode:0o600});
+              fs.renameSync(rollbackTemp, WEBHOOK_VAULT_FILE);
+            } else fs.rmSync(WEBHOOK_VAULT_FILE, {force:true});
+          } catch (rollbackError) {
+            webhookVaultHealthy = false;
+            throw new Error(error.message + ' The previous webhook vault could not be restored; credential changes have been disabled.');
+          }
+          throw error;
+        }
+        if (checked.parsed['queue.json']) state = {...initialState(), ...checked.parsed['queue.json']};
+        if (checked.parsed['controllers.json']) controllers = checked.parsed['controllers.json'];
+        if (checked.parsed['geofence.json']) geofence = checked.parsed['geofence.json'];
+        const registry = checked.parsed['experiences.json'];
+        experiences.splice(0, experiences.length, ...registry.experiences.map(saved => ({...saved})));
+        experienceConfig.defaultExperience = registry.defaultExperience || experiences[0]?.id;
+        experienceSettings = checked.parsed['experience-settings.json'] || {};
+        applyExperienceSettings();
+        defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
+        return json(res,200,{ok:true,restoredFiles:Object.keys(portableFiles).length + 1,restartRequired:false});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/backup/export') {
         assertWebhookVaultHealthy();
         const body = await readBody(req, 4096);
