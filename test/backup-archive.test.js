@@ -20,7 +20,7 @@ test('rejects wrong password and tampering', () => {
 });
 
 test('rejects traversal and desktop configuration paths', () => {
-  for (const name of ['../secret', '/absolute', 'artwork/../../secret', 'desktop-config.json', 'C:/secret']) assert.equal(safeRelativePath(name), false);
+  for (const name of ['../secret', '/absolute', 'artwork/../../secret', 'desktop-config.json', 'C:/secret', 'artwork\\\\secret.png']) assert.equal(safeRelativePath(name), false);
   assert.throws(() => createBackup({ '../secret': 'x' }, 'a-long-test-password-123'));
 });
 
