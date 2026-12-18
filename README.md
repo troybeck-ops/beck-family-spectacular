@@ -4,6 +4,12 @@ A reusable Node.js guest-request platform for seasonal light displays. One insta
 
 ## Features
 
+- Central experience directory and dedicated hostname routing.
+- Always-open, manual and timezone-aware weekly availability schedules.
+- Experience duplication, host management, archive/restore and draft publishing.
+- Configurable IllumiBot controller records with experience-level assignment.
+- Safe simulation mode for testing without sending controller requests.
+
 - Multiple hostname-based experiences with independent guest branding and show catalogs.
 - Guest show catalogs with configurable descriptions, runtimes and artwork.
 - Individual IllumiBot trigger mapping for each show.
@@ -33,6 +39,8 @@ For manual setup or non-macOS hosts, copy `.env.example` to `.env`, configure th
 Open http://localhost:8787 on the host computer. The owner dashboard is at /owner.html.
 
 ## Documentation
+
+- [Safe second-computer test installation](docs/TEST_INSTALL.md)
 
 - [First-time setup walkthrough](docs/FIRST_TIME_SETUP.md)
 - [Configuration reference](docs/CONFIGURATION.md)
