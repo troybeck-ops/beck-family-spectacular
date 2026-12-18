@@ -177,8 +177,7 @@ function localMinutes() {
   const p = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date());
   const hour = Number(p.find(x=>x.type==='hour')?.value ?? 0);
   const minute = Number(p.find(x=>x.type==='minute')?.value ?? 0);
-  return hour * 60 + minute;
-}
+  return hour * 60 + minute;}
 
 function requestWindowOpen(experience) {
   if (!experience) return false;
@@ -292,9 +291,33 @@ const loginAttempts = new Map();
 const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url,'http://localhost');
   let experience = resolveExperience(req);
-  if (process.env.PLAYBACK_MODE === 'simulate' && url.searchParams.has('experience')) {
-    const preview = experiences.find(x=>x.id===url.searchParams.get('experience') && !x.archived);
-    if (preview) experience = preview;
+  if (url.searchParams.has('experience')) {
+    const requestedId = url.searchParams.get('experience');
+    const requestedExperience = process.env.PLAYBACK_MODE === 'simulate'
+      ? experiences.find(x => x.id === requestedId && !x.archived)
+      : null;
+    if (!requestedExperience) {
+      res.writeHead(404, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin'
+      });
+      return res.end(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Experience Not Found</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101827;color:#fff;font-family:Arial,sans-serif;text-align:center}
+main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:0 0 14px}p{color:#cbd5e1;line-height:1.6}
+</style>
+</head>
+<body><main><h1>Experience Not Found</h1><p>This link may be incorrect or the experience is no longer available. Please check the link or contact your host.</p></main></body>
+</html>`);
+    }
+    experience = requestedExperience;
   }
   try {
     if (url.pathname === '/api/experiences' && req.method === 'GET') {
@@ -357,8 +380,7 @@ const server = http.createServer(async (req,res)=>{
 
       const body = await readBody(req);
       const pin = String(body.pin || '');
-      const a = Buffer.from(pin);
-      const b = Buffer.from(ADMIN_PIN);
+      const a = Buffer.from(pin);      const b = Buffer.from(ADMIN_PIN);
 
       if (a.length !== b.length || !crypto.timingSafeEqual(a,b)) {
         attempt.failures++;
