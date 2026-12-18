@@ -73,7 +73,7 @@ test('restore rejects a single Windows separator before changing files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-backslash-'));
   try {
     fs.writeFileSync(path.join(dir, 'queue.json'), 'original');
-    assert.throws(() => applyBackupFiles(dir, { 'artwork\\\\secret.png':Buffer.from('bad') }), /unsafe/);
+    assert.throws(() => applyBackupFiles(dir, { 'artwork\\secret.png':Buffer.from('bad') }), /unsafe/);
     assert.equal(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'), 'original');
   } finally { fs.rmSync(dir, { recursive:true, force:true }); }
 });
