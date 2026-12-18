@@ -159,7 +159,8 @@ async function processQueue() {
     }
     const item = state.queue[0];
     if (!item || item.status !== 'waiting') return;
-    const experience = experiences.find(x => x.id === (item.experienceId || defaultExperience.id)) || defaultExperience;\n    const show = experience.shows.find(x => x.id === item.showId);
+    const experience = experiences.find(x => x.id === (item.experienceId || defaultExperience.id)) || defaultExperience;
+    const show = experience.shows.find(x => x.id === item.showId);
     const envName = show && show.webhookEnv;
     const token = envName && process.env[envName];
     if (!token) {
