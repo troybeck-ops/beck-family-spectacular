@@ -30,3 +30,41 @@ test('restore refuses unsafe paths before changing files', () => {
     assert.equal(fs.readFileSync(path.join(dir, 'queue.json'), 'utf8'), 'original');
   } finally { fs.rmSync(dir, { recursive:true, force:true }); }
 });
+
+test('restore replaces the artwork tree and removes files absent from the backup', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-artwork-'));
+  try {
+    const artwork = path.join(dir, 'artwork');
+    fs.mkdirSync(artwork, { recursive:true });
+    fs.writeFileSync(path.join(artwork, 'stale.png'), 'old artwork');
+    fs.mkdirSync(path.join(artwork, 'christmas'));
+    fs.writeFileSync(path.join(artwork, 'christmas', 'old.webp'), 'old nested artwork');
+    applyBackupFiles(dir, {
+      'experiences.json':Buffer.from('{"experiences":[]}'),
+      'experience-settings.json':Buffer.from('{}'),
+      'controllers.json':Buffer.from('[{"id":"default"}]'),
+      'artwork/halloween/new.png':Buffer.from('new artwork')
+    });
+    assert.equal(fs.existsSync(path.join(artwork, 'stale.png')), false);
+    assert.equal(fs.existsSync(path.join(artwork, 'christmas')), false);
+    assert.equal(fs.readFileSync(path.join(artwork, 'halloween', 'new.png'), 'utf8'), 'new artwork');
+  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+});
+
+test('restore refuses an artwork directory that is a symbolic link', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-symlink-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'bfs-outside-'));
+  try {
+    fs.symlinkSync(outside, path.join(dir, 'artwork'), 'dir');
+    assert.throws(() => applyBackupFiles(dir, {
+      'experiences.json':Buffer.from('{"experiences":[]}'),
+      'experience-settings.json':Buffer.from('{}'),
+      'controllers.json':Buffer.from('[{"id":"default"}]'),
+      'artwork/owned.png':Buffer.from('data')
+    }), /symbolic link/);
+    assert.equal(fs.existsSync(path.join(outside, 'owned.png')), false);
+  } finally {
+    fs.rmSync(dir, { recursive:true, force:true });
+    fs.rmSync(outside, { recursive:true, force:true });
+  }
+});
