@@ -8,6 +8,7 @@ const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = req
 const { createBackup, openBackup, MAX_ARCHIVE_BYTES } = require('./lib/backup-archive');
 const { validatePortableFiles, validateWebhookCredentials } = require('./lib/backup-data');
 const { applyBackupFiles } = require('./lib/backup-restore');
+const { effectivePlaybackMode, serverHost } = require('./lib/desktop-safety');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 
@@ -25,8 +26,8 @@ loadEnvFile();
 const PORT = Number(process.env.PORT || 8787);
 const DESKTOP_MODE = process.env.DESKTOP_APP === 'true';
 // Desktop builds are intentionally simulation-only until an explicit, separately reviewed live-activation flow exists.
-if (DESKTOP_MODE) process.env.PLAYBACK_MODE = 'simulate';
-const SERVER_HOST = DESKTOP_MODE ? '127.0.0.1' : '0.0.0.0';
+process.env.PLAYBACK_MODE = effectivePlaybackMode(DESKTOP_MODE, process.env.PLAYBACK_MODE);
+const SERVER_HOST = serverHost(DESKTOP_MODE);
 const DATA_DIR = process.env.APP_DATA_DIR ? path.resolve(process.env.APP_DATA_DIR) : path.join(ROOT, 'data');
 const USER_ARTWORK_DIR = path.join(DATA_DIR, 'artwork');
 const experienceConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experiences.json'), 'utf8'));
