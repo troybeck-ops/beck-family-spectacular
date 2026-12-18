@@ -32,7 +32,7 @@ This branch is intended for isolated testing. It is separate from the live Chris
 
 The setup script creates a private owner PIN and session secret, uses port 8788, and sets `PLAYBACK_MODE=simulate`. In simulation mode the server does not make any IllumiBot network calls. It also allows test requests without a real geofence only when `TEST_BYPASS_GEOFENCE=true` is set alongside simulation mode.
 
-The test branch has no access to production data, queue files, .env credentials, DNS or Cloudflare Tunnel configuration. Do not copy the production `.env` or `data/` directory into this test installation.
+The test installer refuses to continue if an existing `.env` is not verified as simulation-only. The test branch has no access to production data, queue files, .env credentials, DNS or Cloudflare Tunnel configuration. Do not copy the production `.env` or `data/` directory into this test installation.
 
 ## First test checklist
 
