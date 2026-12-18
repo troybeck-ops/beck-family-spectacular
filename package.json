@@ -1,13 +1,55 @@
 {
   "name": "becks-family-spectacular",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "Reusable seasonal guest-request platform with experience management, scheduling, shared playback queue and IllumiBot integration.",
+  "description": "A self-hosted seasonal guest-request platform with a cross-platform desktop app.",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "desktop:dev": "electron .",
+    "desktop:mac": "electron-builder --mac",
+    "desktop:windows": "electron-builder --win",
+    "desktop:dist": "electron-builder --mac --win"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "electron": "^41.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.beckfamilyspectacular.desktop",
+    "productName": "Beck Family Spectacular",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "server.js",
+      "lib/**/*",
+      "config/**/*",
+      "public/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "Beck-Family-Spectacular-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
