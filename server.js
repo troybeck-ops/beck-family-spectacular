@@ -170,8 +170,8 @@ function localMinutes() {
   return hour * 60 + minute;
 }
 
-function requestWindowOpen() {
-  if (process.env.REQUESTS_ALWAYS_OPEN === 'true') return true;
+function requestWindowOpen(experience) {
+  if (experience?.availabilityMode === 'always' || process.env.REQUESTS_ALWAYS_OPEN === 'true') return true;
   const minutes = localMinutes();
   return minutes >= 1005 && minutes < 1320;
 }
@@ -182,7 +182,7 @@ function publicStatus(experience) {
   const experienceId = experience?.id;
   const visibleQueue = safeQueue(experienceId);
   const active = state.queue.find(x => x.id === state.activeRequestId && (!experienceId || (x.experienceId || defaultExperience.id) === experienceId));
-  return { paused: state.paused, acceptingRequests: !state.paused && requestWindowOpen(), requestWindowOpen: requestWindowOpen(), geofenceEnabled: !!(geofence && Number.isFinite(geofence.latitude) && Number.isFinite(geofence.longitude)), geofenceRadiusFeet: geofenceRadiusFeet(), queue: visibleQueue, queueLength: visibleQueue.length, queueLimit: MAX_QUEUE, activeShow: active ? { id: active.id, title: active.title, estimatedEndAt: active.estimatedEndAt } : null, message: state.paused ? 'Guest requests are temporarily paused.' : requestWindowOpen() ? (experience?.welcomeMessage || 'Pick a show and make a little magic!') : 'Guest requests are currently closed.' };
+  return { paused: state.paused, acceptingRequests: !state.paused && requestWindowOpen(experience), requestWindowOpen: requestWindowOpen(experience), geofenceEnabled: !!(geofence && Number.isFinite(geofence.latitude) && Number.isFinite(geofence.longitude)), geofenceRadiusFeet: geofenceRadiusFeet(), queue: visibleQueue, queueLength: visibleQueue.length, queueLimit: MAX_QUEUE, activeShow: active ? { id: active.id, title: active.title, estimatedEndAt: active.estimatedEndAt } : null, message: state.paused ? 'Guest requests are temporarily paused.' : requestWindowOpen(experience) ? (experience?.welcomeMessage || 'Pick a show and make a little magic!') : 'Guest requests are currently closed.' };
 }
 function safeShows(experience) { return (experience?.shows || []).map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork})); }
 
@@ -275,11 +275,12 @@ const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url,'http://localhost');
   const experience = resolveExperience(req);
   try {
+    if (experience.published === false && ['/api/site','/api/shows','/api/status','/api/requests'].includes(url.pathname)) return json(res,404,{error:'This experience is not published yet.'});
     if (req.method==='GET' && url.pathname==='/api/site') return json(res,200,{id:experience.id,name:experience.name,tagline:experience.tagline,welcomeMessage:experience.welcomeMessage,sectionTitle:experience.sectionTitle,touchBanner:experience.touchBanner,footerMessage:experience.footerMessage,mascotLeft:experience.mascotLeft,mascotRight:experience.mascotRight,theme:experience.theme || {}});
     if (req.method==='GET' && url.pathname==='/api/shows') return json(res,200,{shows:safeShows(experience)});
     if (req.method==='GET' && url.pathname==='/api/status') return json(res,200,publicStatus(experience));
     if (req.method==='POST' && url.pathname==='/api/requests') {
-      if (!requestWindowOpen()) return json(res,403,{error:'Requests are accepted between 4:45 PM and 10 PM Central.'});
+      if (!requestWindowOpen(experience)) return json(res,403,{error:'Requests are currently closed for this experience.'});
       if (state.paused) return json(res,423,{error:'Guest requests are paused right now.'});
       cleanQueue();
       if (state.queue.length >= MAX_QUEUE) return json(res,429,{error:'The request queue is full. Please try again in a little while.'});
