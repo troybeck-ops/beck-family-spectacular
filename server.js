@@ -342,6 +342,13 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList()});
+      if (req.method==='POST' && url.pathname==='/api/admin/experience/publish') {
+        const body=await readBody(req), experience=experiences.find(x=>x.id===String(body.experienceId||''));
+        if(!experience || experience.archived)return json(res,404,{error:'Experience not found.'});
+        if(typeof body.published!=='boolean')return json(res,400,{error:'A published true/false value is required.'});
+        experience.published=body.published;persistExperienceRegistry();
+        return json(res,200,{ok:true,experience:ownerExperienceList().find(x=>x.id===experience.id)});
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/experience/create') {
         const body = await readBody(req);
         const name = String(body.name || '').trim(), id = String(body.id || '').trim().toLowerCase();
