@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+if ! command -v node >/dev/null 2>&1; then echo "Install Node.js 18 or later first."; exit 1; fi
+node -e "const v=Number(process.versions.node.split('.')[0]);if(v<18)process.exit(1)" || { echo "Node.js 18 or later is required."; exit 1; }
+mkdir -p data
+if [ ! -f .env ]; then
+  PIN="$(openssl rand -hex 4)"
+  SECRET="$(openssl rand -hex 32)"
+  cat > .env <<EOF
+ADMIN_PIN=$PIN
+SESSION_SECRET=$SECRET
+PORT=8788
+TIME_ZONE=America/Chicago
+PLAYBACK_MODE=simulate
+TEST_REQUESTS_ALWAYS_OPEN=true
+REQUESTS_ALWAYS_OPEN=false
+MAX_QUEUE=10
+REQUESTS_PER_DEVICE_PER_NIGHT=5
+PLAYBACK_BUFFER_SECONDS=2
+ILLUMIBOT_HOST=127.0.0.1
+ILLUMIBOT_PORT=1
+EOF
+  chmod 600 .env
+  echo "Created isolated test .env. Owner PIN: $PIN"
+else
+  echo "Existing .env preserved. Verify PLAYBACK_MODE=simulate and PORT=8788 before starting."
+fi
+echo "Test mode never sends IllumiBot requests. Start with: npm start"
