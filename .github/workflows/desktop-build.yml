@@ -1,0 +1,34 @@
+name: Desktop package builds
+on:
+  push:
+    branches:
+      - hardening/security-backup-safeguards
+  pull_request:
+    branches:
+      - platform-v2-build
+
+jobs:
+  desktop-build:
+    name: ${{ matrix.name }} desktop build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            build-command: npm run desktop:mac
+          - name: Windows
+            os: windows-latest
+            build-command: npm run desktop:windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-package-lock
+      - name: Run automated tests
+        run: npm test
+      - name: Build desktop installer
+        run: ${{ matrix.build-command }}
