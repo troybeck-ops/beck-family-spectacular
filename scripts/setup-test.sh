@@ -26,6 +26,11 @@ EOF
   chmod 600 .env
   echo "Created isolated test .env. Owner PIN: $PIN"
 else
-  echo "Existing .env preserved. Verify PLAYBACK_MODE=simulate and PORT=8788 before starting."
+  if ! grep -qx 'PLAYBACK_MODE=simulate' .env || ! grep -qx 'PORT=8788' .env || ! grep -qx 'TEST_BYPASS_GEOFENCE=true' .env || ! grep -qx 'ILLUMIBOT_HOST=127.0.0.1' .env; then
+    echo "Refusing to continue: the existing .env is not verified as an isolated simulation setup."
+    echo "Do not use production credentials here. Back up and remove this .env, then rerun this script."
+    exit 1
+  fi
+  echo "Verified existing isolated simulation configuration."
 fi
-echo "Test mode never sends IllumiBot requests. Start with: npm start"
+echo "Simulation mode is enabled; IllumiBot network calls are disabled. Start with: npm start"
