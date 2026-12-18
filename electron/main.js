@@ -90,7 +90,7 @@ async function startLocalServer() {
     }
   });
   await waitForServer(serverPort, serverProcess);
-  return { firstRun, adminPin: config.adminPin };
+  return { firstRun, adminPin: config.adminPin, installationName: config.installationName };
 }
 
 
