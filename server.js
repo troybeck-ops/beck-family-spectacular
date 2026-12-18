@@ -68,6 +68,38 @@ const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1
 
 function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
 fs.mkdirSync(DATA_DIR, { recursive: true });
+const WEBHOOK_VAULT_FILE = path.join(DATA_DIR, 'webhooks.enc');
+function webhookVaultKey() {
+  return crypto.createHmac('sha256', SESSION_SECRET).update('beck-family-spectacular:webhook-vault:v1').digest();
+}
+function readWebhookVault() {
+  if (!fs.existsSync(WEBHOOK_VAULT_FILE)) return {};
+  const envelope = JSON.parse(fs.readFileSync(WEBHOOK_VAULT_FILE, 'utf8'));
+  if (envelope.version !== 1) throw new Error('Unsupported webhook vault format.');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', webhookVaultKey(), Buffer.from(envelope.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+  const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+  const value = JSON.parse(clear.toString('utf8'));
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+let webhookVault = {};
+try { webhookVault = readWebhookVault(); } catch (err) { console.error('Webhook vault could not be opened:', err.message); }
+function persistWebhookVault() {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', webhookVaultKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(webhookVault), 'utf8'), cipher.final()]);
+  const envelope = JSON.stringify({ version:1, iv:iv.toString('base64'), tag:cipher.getAuthTag().toString('base64'), data:encrypted.toString('base64') });
+  const temp = WEBHOOK_VAULT_FILE + '.tmp';
+  fs.writeFileSync(temp, envelope, { mode:0o600 });
+  fs.renameSync(temp, WEBHOOK_VAULT_FILE);
+}
+function webhookCredential(name) {
+  return String(webhookVault[name] || process.env[name] || '').trim();
+}
+function validWebhookEnvName(name) {
+  return /^WEBHOOK_[A-Z0-9_]{1,72}$/.test(String(name || ''));
+}
+
 function persistExperienceRegistry() {
   const temp = EXPERIENCE_REGISTRY_FILE + '.tmp';
   fs.writeFileSync(temp, JSON.stringify({ defaultExperience: experienceConfig.defaultExperience, experiences }, null, 2), { mode: 0o600 });
@@ -155,7 +187,7 @@ function experiencePublishReadiness(experience) {
 
     const envName = String(show.webhookEnv || '').trim();
     if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(envName)) add(label + ': configure a valid WEBHOOK_ environment-variable mapping.');
-    else if (!String(process.env[envName] || '').trim()) add(label + ': missing credential for ' + envName + '.');
+    else if (!webhookCredential(envName)) add(label + ': missing credential for ' + envName + '.');
 
     const artwork = String(show.artwork || '').trim();
     if (!/^\/artwork\/(?:[a-z0-9][a-z0-9-]{1,59}\/)?[a-zA-Z0-9._-]+\.(svg|webp|png|jpg|jpeg)$/i.test(artwork)) {
@@ -201,7 +233,7 @@ function validateExperienceUpdate(body) {
     ids.add(id);
     if (!title || title.length > 80) throw new Error('Each show needs a title of 1–80 characters.');
     if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600) throw new Error('Show duration must be between 1 and 3,600 seconds.');
-    if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(webhookEnv)) throw new Error('Webhook mapping must be a WEBHOOK_ environment-variable name, not a token value.');
+    if (!validWebhookEnvName(webhookEnv)) throw new Error('Webhook mapping must use WEBHOOK_ followed by uppercase letters, numbers or underscores.');
     if (!/^\/artwork\/(?:[a-z0-9][a-z0-9-]{1,59}\/)?[a-zA-Z0-9._-]+\.(svg|webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a valid file path under /artwork/.');
     const durationLabel = Math.floor(durationSeconds / 60) + ':' + String(durationSeconds % 60).padStart(2,'0');
     const short = (value, max) => String(value || '').trim().slice(0,max);
@@ -325,7 +357,7 @@ async function processQueue() {
     const experience = experiences.find(x => x.id === (item.experienceId || defaultExperience.id)) || defaultExperience;
     const show = experience.shows.find(x => x.id === item.showId);
     const envName = item.webhookEnv || (show && show.webhookEnv);
-    const token = envName && process.env[envName];
+    const token = envName && webhookCredential(envName);
     const controller = controllers.find(x=>x.id===(item.controllerId||experience.controllerId||'default')) || controllers[0];
     if (!token && process.env.PLAYBACK_MODE !== 'simulate') {
       item.status = 'error'; item.error = `Missing ${envName || 'show webhook'} in .env`;
@@ -490,6 +522,24 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
       }
       if (req.method==='GET' && url.pathname==='/api/admin/experience/templates') return json(res,200,{templates:experienceTemplates.map(({id,name,category,description})=>({id,name,category,description}))});
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
+
+      if (req.method==='GET' && url.pathname==='/api/admin/webhooks') {
+        const names = [...new Set(experiences.flatMap(exp => (exp.shows || []).map(show => String(show.webhookEnv || '')).filter(validWebhookEnvName)))].sort();
+        return json(res,200,{webhooks:names.map(name=>({name,configured:!!webhookCredential(name),source:webhookVault[name]?'vault':process.env[name]?'environment':'missing'}))});
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/webhooks/save') {
+        const body=await readBody(req,16384), name=String(body.name||'').trim(), credential=String(body.credential||'').trim();
+        if(!validWebhookEnvName(name))return json(res,400,{error:'Use a variable name beginning WEBHOOK_ with uppercase letters, numbers or underscores.'});
+        if(!credential || credential.length>2048 || /[\\r\\n]/.test(credential))return json(res,400,{error:'Enter a valid webhook credential (maximum 2,048 characters, one line).'});
+        webhookVault[name]=credential;persistWebhookVault();
+        return json(res,200,{ok:true,name,configured:true});
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/webhooks/delete') {
+        const body=await readBody(req), name=String(body.name||'').trim();
+        if(!validWebhookEnvName(name))return json(res,400,{error:'Invalid webhook variable name.'});
+        delete webhookVault[name];persistWebhookVault();
+        return json(res,200,{ok:true,name,configured:!!String(process.env[name]||'').trim()});
+      }
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
       if (req.method==='POST' && url.pathname==='/api/admin/controllers/save') {
         const body=await readBody(req), incoming=body.controllers;
