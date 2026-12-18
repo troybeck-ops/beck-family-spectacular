@@ -1,0 +1,21 @@
+# Private configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Private household data
+data/*.json
+
+# Dependencies
+node_modules/
+
+# Local backups
+*.backup*
+*.before-*
+
+# Operating system files
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*

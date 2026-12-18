@@ -1,0 +1,92 @@
+[
+  {
+    "id": "christmas-everyday",
+    "title": "Christmas Everyday",
+    "subtitle": "A little Christmas magic, every day",
+    "description": "A cheerful celebration to kick off the Christmas fun.",
+    "durationSeconds": 113,
+    "durationLabel": "1:53",
+    "artwork": "/artwork/show-1.webp",
+    "webhookEnv": "WEBHOOK_CHRISTMAS_EVERYDAY"
+  },
+  {
+    "id": "dominic-the-donkey",
+    "title": "Dominic the Donkey",
+    "subtitle": "Hee-haw, it's Christmas!",
+    "description": "A merry musical visit from everyone's favorite Christmas donkey.",
+    "durationSeconds": 145,
+    "durationLabel": "2:25",
+    "artwork": "/artwork/show-2.webp",
+    "webhookEnv": "WEBHOOK_DOMINIC_THE_DONKEY"
+  },
+  {
+    "id": "santas-workshop",
+    "title": "Santa's Workshop",
+    "subtitle": "A peek behind the North Pole doors",
+    "description": "See what Santa and the elves are up to in the workshop.",
+    "durationSeconds": 119,
+    "durationLabel": "1:59",
+    "artwork": "/artwork/show-3.webp",
+    "webhookEnv": "WEBHOOK_SANTAS_WORKSHOP"
+  },
+  {
+    "id": "the-grinch",
+    "title": "The Grinch",
+    "subtitle": "A little Christmas mischief",
+    "description": "A wonderfully mischievous Christmas adventure.",
+    "durationSeconds": 108,
+    "durationLabel": "1:48",
+    "artwork": "/artwork/show-4.webp",
+    "webhookEnv": "WEBHOOK_THE_GRINCH"
+  },
+  {
+    "id": "santa-hockey",
+    "title": "Santa Hockey",
+    "subtitle": "North Pole meets the rink",
+    "description": "Santa trades the sleigh for skates in this holiday hockey showdown.",
+    "durationSeconds": 57,
+    "durationLabel": "0:57",
+    "artwork": "/artwork/show-5.webp",
+    "webhookEnv": "WEBHOOK_SANTA_HOCKEY"
+  },
+  {
+    "id": "grinch-strikes-back",
+    "title": "The Grinch Strikes Back!",
+    "subtitle": "He's back with more holiday mischief",
+    "description": "The Grinch returns for another round of Christmas trouble.",
+    "durationSeconds": 109,
+    "durationLabel": "1:49",
+    "artwork": "/artwork/show-6.webp",
+    "webhookEnv": "WEBHOOK_GRINCH_2"
+  },
+  {
+    "id": "silent-night",
+    "title": "Silent Night",
+    "subtitle": "A peaceful Christmas moment",
+    "description": "A beautiful, quiet celebration of the season.",
+    "durationSeconds": 228,
+    "durationLabel": "3:48",
+    "artwork": "/artwork/show-7.webp",
+    "webhookEnv": "WEBHOOK_SILENT_NIGHT"
+  },
+  {
+    "id": "12-pains-of-christmas",
+    "title": "12 Pains of Christmas",
+    "subtitle": "Holiday humor for the whole neighborhood",
+    "description": "A funny look at the little frustrations of the Christmas season.",
+    "durationSeconds": 221,
+    "durationLabel": "3:41",
+    "artwork": "/artwork/show-8.webp",
+    "webhookEnv": "WEBHOOK_12_PAINS"
+  },
+  {
+    "id": "a-very-merry-wipeout",
+    "title": "A Very Merry Wipeout!",
+    "subtitle": "A holiday-sized comedy moment",
+    "description": "A quick, funny Christmas wipeout. Blink and you might miss it!",
+    "durationSeconds": 28,
+    "durationLabel": "0:28",
+    "artwork": "/artwork/show-9.webp",
+    "webhookEnv": "WEBHOOK_MAN_FALLING"
+  }
+]

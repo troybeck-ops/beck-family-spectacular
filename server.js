@@ -1,0 +1,263 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const https = require('https');
+
+const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
+const PORT = Number(process.env.PORT || 8787);
+const shows = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'shows.json'), 'utf8'));
+const DATA_DIR = path.join(ROOT, 'data');
+const DATA_FILE = path.join(DATA_DIR, 'queue.json');
+const GEOFENCE_FILE = path.join(DATA_DIR, 'geofence.json');
+const DEFAULT_GEOFENCE_RADIUS_FEET = 300;
+const MIN_GEOFENCE_RADIUS_FEET = 50;
+const MAX_GEOFENCE_RADIUS_FEET = 5000;
+function geofenceRadiusFeet() {
+  const value = Number(geofence?.radiusFeet);
+  return Number.isFinite(value) && value >= MIN_GEOFENCE_RADIUS_FEET && value <= MAX_GEOFENCE_RADIUS_FEET ? Math.round(value) : DEFAULT_GEOFENCE_RADIUS_FEET;
+}
+const MAX_GPS_ACCURACY_METERS = 50;
+
+function loadEnvFile() {
+  const file = path.join(ROOT, '.env');
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const t = line.trim(); if (!t || t.startsWith('#')) continue;
+    const i = t.indexOf('='); if (i < 1) continue;
+    const k = t.slice(0, i).trim(), v = t.slice(i + 1).trim();
+    if (!process.env[k]) process.env[k] = v;
+  }
+}
+loadEnvFile();
+const ADMIN_PIN = process.env.ADMIN_PIN || '';
+const SESSION_SECRET = process.env.SESSION_SECRET;
+if (!SESSION_SECRET) {
+  throw new Error('SESSION_SECRET must be configured in the environment.');
+}
+const MAX_QUEUE = Number(process.env.MAX_QUEUE || 10);
+const REQUESTS_PER_DEVICE_PER_NIGHT = Number(process.env.REQUESTS_PER_DEVICE_PER_NIGHT || 5);
+const COOLDOWN_MS = 2 * 60 * 1000;
+const TZ = process.env.TIME_ZONE || 'America/Chicago';
+const ILLUMIBOT_HOST = process.env.ILLUMIBOT_HOST || '10.0.0.174';
+const ILLUMIBOT_PORT = Number(process.env.ILLUMIBOT_PORT || 8843);
+const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1000;
+
+function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
+fs.mkdirSync(DATA_DIR, { recursive: true });
+let state = initialState();
+try { state = { ...initialState(), ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) }; } catch {}
+function persist() { fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2)); }
+let geofence = null;
+try { geofence = JSON.parse(fs.readFileSync(GEOFENCE_FILE, 'utf8')); } catch {}
+function persistGeofence() { fs.writeFileSync(GEOFENCE_FILE, JSON.stringify(geofence, null, 2), { mode: 0o600 }); }
+function distanceMeters(aLat, aLon, bLat, bLon) {
+  const rad = n => n * Math.PI / 180;
+  const dLat = rad(bLat - aLat), dLon = rad(bLon - aLon);
+  const x = Math.sin(dLat/2)**2 + Math.cos(rad(aLat))*Math.cos(rad(bLat))*Math.sin(dLon/2)**2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1-x));
+}
+// A restart during the short trigger handshake is ambiguous; never fire it again automatically.
+for (const item of state.queue) { if (item.status === 'starting') { item.status = 'error'; item.error = 'Server restarted while the trigger was being sent. Check IllumiBot before retrying.'; } }
+function json(res, status, body, headers = {}) { res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'same-origin', ...headers }); res.end(JSON.stringify(body)); }
+function readBody(req) { return new Promise((resolve, reject) => { let s=''; req.on('data', c => { s += c; if (s.length > 8192) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
+function clientIp(req) { return req.socket.remoteAddress || 'unknown'; } // Do not trust forwarded headers unless a trusted proxy is explicitly configured.
+function hash(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
+function cookieMap(req) { return Object.fromEntries((req.headers.cookie || '').split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),decodeURIComponent(x.slice(i+1))];})); }
+function makeSession() { const payload = `${Date.now()}.${crypto.randomBytes(24).toString('hex')}`; const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex'); return `${payload}.${sig}`; }
+function isAdmin(req) {
+  if (!SESSION_SECRET) return false;
+  const token = cookieMap(req).beck_admin; if (!token) return false;
+  const parts = token.split('.'); if (parts.length !== 3) return false;
+  const payload = `${parts[0]}.${parts[1]}`;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  if (parts[2].length !== expected.length || !crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expected))) return false;
+  const created = Number(parts[0]); return Number.isFinite(created) && Date.now() - created < 12 * 60 * 60 * 1000;
+}
+function localMinutes() {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date());
+  const hour = Number(p.find(x=>x.type==='hour')?.value ?? 0);
+  const minute = Number(p.find(x=>x.type==='minute')?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+function requestWindowOpen() {
+  if (process.env.REQUESTS_ALWAYS_OPEN === 'true') return true;
+  const minutes = localMinutes();
+  return minutes >= 1005 && minutes < 1320;
+}
+
+function cleanQueue() { const cutoff = Date.now() - 24*60*60*1000; state.history = state.history.filter(x => Date.parse(x.requestedAt) > cutoff).slice(-100); }
+function safeQueue() { return state.queue.map(({id,showId,title,durationLabel,requestedAt,status})=>({id,showId,title,durationLabel,requestedAt,status})); }
+function publicStatus() { const active = state.queue.find(x => x.id === state.activeRequestId); return { paused: state.paused, acceptingRequests: !state.paused && requestWindowOpen(), requestWindowOpen: requestWindowOpen(), geofenceEnabled: !!(geofence && Number.isFinite(geofence.latitude) && Number.isFinite(geofence.longitude)), geofenceRadiusFeet: geofenceRadiusFeet(), queue: safeQueue(), queueLength: state.queue.length, queueLimit: MAX_QUEUE, activeShow: active ? { id: active.id, title: active.title, estimatedEndAt: active.estimatedEndAt } : null, message: state.paused ? 'Guest requests are temporarily paused.' : requestWindowOpen() ? 'Pick a show and add a little Christmas magic!' : 'Guest requests are open from 4:45 PM to 10 PM Central.' }; }
+function safeShows() { return shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork})); }
+
+let playbackTimer = null;
+let workerBusy = false;
+function fireIllumiBotTrigger(token) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({
+      hostname: ILLUMIBOT_HOST,
+      port: ILLUMIBOT_PORT,
+      path: `/triggers/${encodeURIComponent(token)}`,
+      method: 'POST',
+      rejectUnauthorized: false,
+      timeout: 15000,
+      headers: { 'Content-Length': '0' }
+    }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => body += chunk);
+      res.on('end', () => {
+        let parsed = {};
+        try { parsed = body ? JSON.parse(body) : {}; } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300 && parsed.success !== false) resolve(parsed);
+        else reject(new Error(`IllumiBot trigger returned HTTP ${res.statusCode}: ${body.slice(0,250)}`));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('IllumiBot trigger timed out.')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+function schedulePlaybackFinish(item) {
+  if (playbackTimer) clearTimeout(playbackTimer);
+  const remaining = Math.max(1000, Date.parse(item.estimatedEndAt) - Date.now());
+  playbackTimer = setTimeout(() => {
+    playbackTimer = null;
+    const active = state.queue.find(x => x.id === state.activeRequestId);
+    if (!active) { state.activeRequestId = null; persist(); processQueue(); return; }
+    state.history.push({ ...active, status: 'completed', completedAt: new Date().toISOString() });
+    state.queue = state.queue.filter(x => x.id !== active.id);
+    state.activeRequestId = null;
+    cleanQueue(); persist(); processQueue();
+  }, remaining);
+}
+async function processQueue() {
+  if (workerBusy) return;
+  workerBusy = true;
+  try {
+    if (state.activeRequestId) {
+      const active = state.queue.find(x => x.id === state.activeRequestId);
+      if (!active) { state.activeRequestId = null; persist(); }
+      else { schedulePlaybackFinish(active); return; }
+    }
+    const item = state.queue[0];
+    if (!item || item.status !== 'waiting') return;
+    const show = shows.find(x => x.id === item.showId);
+    const envName = show && show.webhookEnv;
+    const token = envName && process.env[envName];
+    if (!token) {
+      item.status = 'error'; item.error = `Missing ${envName || 'show webhook'} in .env`;
+      persist(); return;
+    }
+    item.status = 'starting'; item.error = null; persist();
+    try {
+      await fireIllumiBotTrigger(token);
+      item.status = 'playing';
+      item.startedAt = new Date().toISOString();
+      item.estimatedEndAt = new Date(Date.now() + (Number(item.durationSeconds) + PLAYBACK_BUFFER_MS / 1000) * 1000).toISOString();
+      state.activeRequestId = item.id;
+      persist(); schedulePlaybackFinish(item);
+    } catch (err) {
+      item.status = 'error'; item.error = String(err.message || err).slice(0,300);
+      state.activeRequestId = null; persist();
+    }
+  } finally { workerBusy = false; }
+}
+
+function serveStatic(req,res) {
+  let pathname; try { pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname); } catch { return json(res,400,{error:'Bad URL'}); }
+  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const file = path.resolve(PUBLIC, relative);
+  if (!file.startsWith(PUBLIC + path.sep)) return json(res,403,{error:'Forbidden'});
+  fs.readFile(file,(err,data)=>{ if(err)return json(res,404,{error:'Not found'}); const ext=path.extname(file).toLowerCase(); const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'}; res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"}); res.end(data); });
+}
+
+const rate = new Map();
+const loginAttempts = new Map();
+const server = http.createServer(async (req,res)=>{
+  const url = new URL(req.url,'http://localhost');
+  try {
+    if (req.method==='GET' && url.pathname==='/api/shows') return json(res,200,{shows:safeShows()});
+    if (req.method==='GET' && url.pathname==='/api/status') return json(res,200,publicStatus());
+    if (req.method==='POST' && url.pathname==='/api/requests') {
+      if (!requestWindowOpen()) return json(res,403,{error:'Requests are accepted between 4:45 PM and 10 PM Central.'});
+      if (state.paused) return json(res,423,{error:'Guest requests are paused right now.'});
+      cleanQueue();
+      if (state.queue.length >= MAX_QUEUE) return json(res,429,{error:'The request queue is full. Please try again in a little while.'});
+      const body=await readBody(req), show=shows.find(s=>s.id===body.showId);
+      if (!show) return json(res,400,{error:'Please choose one of the available shows.'});
+      if (!geofence || !Number.isFinite(geofence.latitude) || !Number.isFinite(geofence.longitude)) return json(res,503,{error:'The show-request location has not been set up yet. Please let the host know.'});
+      const loc=body.location || {};
+      const lat=Number(loc.latitude), lon=Number(loc.longitude), accuracy=Number(loc.accuracy);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return json(res,400,{error:'Please allow location access so we can confirm you are nearby.'});
+      if (!Number.isFinite(accuracy) || accuracy > MAX_GPS_ACCURACY_METERS) return json(res,403,{error:'We could not get an accurate location. Please try again outdoors with location services enabled.'});
+      if (distanceMeters(lat, lon, geofence.latitude, geofence.longitude) > geofenceRadiusFeet() * 0.3048) return json(res,403,{error:`You need to be within ${geofenceRadiusFeet()} feet of the show to request a song.`});
+      const device=String(body.deviceId||'').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,80);
+      if (device.length < 16) return json(res,400,{error:'Please refresh the page and try again.'});
+      const key=hash(clientIp(req)+'|'+device), now=Date.now(), previous=rate.get(key)||[];
+      const recent=previous.filter(t=>now-t<24*60*60*1000);
+      if (recent.length >= REQUESTS_PER_DEVICE_PER_NIGHT) return json(res,429,{error:'You have reached tonight’s request limit. Thanks for joining us!'});
+      if (recent.length && now-recent[recent.length-1] < COOLDOWN_MS) return json(res,429,{error:'Please wait two minutes before making another request.'});
+      rate.set(key,[...recent,now]);
+      const item={id:crypto.randomUUID(),showId:show.id,title:show.title,durationSeconds:show.durationSeconds,durationLabel:show.durationLabel,requestedAt:new Date().toISOString(),status:'waiting'};
+      state.queue.push(item); persist(); processQueue();
+      return json(res,201,{ok:true,request:{id:item.id,title:item.title,durationLabel:item.durationLabel,position:state.queue.length},status:publicStatus()});
+    }
+    if (req.method==='POST' && url.pathname==='/api/admin/login') {
+      if (!ADMIN_PIN || !SESSION_SECRET) return json(res,503,{error:'Owner access has not been configured.'});
+
+      const now = Date.now();
+      const ip = clientIp(req);
+      let attempt = loginAttempts.get(ip);
+
+      if (attempt && now < attempt.lockedUntil) {
+        return json(res,429,{error:'Too many incorrect attempts. Please try again in 15 minutes.'});
+      }
+
+      if (!attempt || now - attempt.windowStarted >= 15 * 60 * 1000) {
+        attempt = { failures: 0, windowStarted: now, lockedUntil: 0 };
+        loginAttempts.set(ip, attempt);
+      }
+
+      const body = await readBody(req);
+      const pin = String(body.pin || '');
+      const a = Buffer.from(pin);
+      const b = Buffer.from(ADMIN_PIN);
+
+      if (a.length !== b.length || !crypto.timingSafeEqual(a,b)) {
+        attempt.failures++;
+        if (attempt.failures >= 5) attempt.lockedUntil = now + 15 * 60 * 1000;
+        loginAttempts.set(ip, attempt);
+        return json(res,401,{error:'That passcode was not accepted.'});
+      }
+
+      loginAttempts.delete(ip);
+      const token = makeSession();
+      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      return json(res,200,{ok:true},{'Set-Cookie':`beck_admin=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${secure}`});
+    }
+    if (req.method==='POST' && url.pathname==='/api/admin/logout') {
+      const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+      return json(res,200,{ok:true},{'Set-Cookie':`beck_admin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`});
+    }
+    if (url.pathname.startsWith('/api/admin/')) {
+      if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
+      if (req.method==='GET' && url.pathname==='/api/admin/state') return json(res,200,{...publicStatus(),queue:state.queue.map(({id,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})=>({id,showId,title,durationLabel,requestedAt,status,error,startedAt,estimatedEndAt})),history:state.history.slice(-30).reverse()});
+      if (req.method==='POST' && url.pathname==='/api/admin/geofence/set') { const body=await readBody(req); const latitude=Number(body.latitude), longitude=Number(body.longitude), accuracy=Number(body.accuracy); if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180) return json(res,400,{error:'A valid GPS location is required.'}); if(!Number.isFinite(accuracy)||accuracy > MAX_GPS_ACCURACY_METERS) return json(res,400,{error:'GPS accuracy must be 50 meters or better. Try again outdoors.'}); geofence={...(geofence||{}),latitude,longitude,radiusFeet:geofenceRadiusFeet(),updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceEnabled:true,geofenceRadiusFeet:geofenceRadiusFeet()}); }
+      if (req.method==='POST' && url.pathname==='/api/admin/geofence/radius') { const body=await readBody(req); const radiusFeet=Number(body.radiusFeet); if(!Number.isInteger(radiusFeet)||radiusFeet<MIN_GEOFENCE_RADIUS_FEET||radiusFeet>MAX_GEOFENCE_RADIUS_FEET) return json(res,400,{error:`Choose a whole-number radius from ${MIN_GEOFENCE_RADIUS_FEET} to ${MAX_GEOFENCE_RADIUS_FEET} feet.`}); geofence={...(geofence||{}),radiusFeet,updatedAt:new Date().toISOString()}; persistGeofence(); return json(res,200,{ok:true,geofenceRadiusFeet:radiusFeet,geofenceEnabled:Number.isFinite(geofence.latitude)&&Number.isFinite(geofence.longitude)}); }
+      if (req.method==='POST' && url.pathname==='/api/admin/pause') { state.paused=true; persist(); return json(res,200,{ok:true,...publicStatus()}); }
+      if (req.method==='POST' && url.pathname==='/api/admin/resume') { state.paused=false; persist(); return json(res,200,{ok:true,...publicStatus()}); }
+      if (req.method==='POST' && url.pathname==='/api/admin/clear') { const protectedItem=state.queue.find(x=>x.id===state.activeRequestId || x.status==='starting'); const removed=state.queue.filter(x=>x.id!==protectedItem?.id); state.history.push(...removed.map(x=>({...x,status:'cleared'}))); state.queue=protectedItem?[protectedItem]:[]; persist(); return json(res,200,{ok:true,...publicStatus()}); }
+      if (req.method==='POST' && url.pathname.startsWith('/api/admin/remove/')) { const id=url.pathname.split('/').pop(); const i=state.queue.findIndex(x=>x.id===id); if(i<0)return json(res,404,{error:'Request not found.'}); if(id===state.activeRequestId || state.queue[i].status==='starting')return json(res,409,{error:'That guest-requested show is starting or playing and cannot be interrupted.'}); const [removed]=state.queue.splice(i,1); state.history.push({...removed,status:'removed'}); persist(); processQueue(); return json(res,200,{ok:true,...publicStatus()}); }
+      if (req.method==='POST' && url.pathname.startsWith('/api/admin/retry/')) { const id=url.pathname.split('/').pop(); const item=state.queue.find(x=>x.id===id); if(!item)return json(res,404,{error:'Request not found.'}); if(item.status!=='error')return json(res,409,{error:'Only a request with an error can be retried.'}); if(state.queue[0]?.id!==id)return json(res,409,{error:'Retry is available when this request reaches the front of the queue.'}); item.status='waiting'; item.error=null; persist(); processQueue(); return json(res,200,{ok:true,...publicStatus()}); }
+      if (req.method==='POST' && url.pathname.startsWith('/api/admin/complete/')) { const id=url.pathname.split('/').pop(); const i=state.queue.findIndex(x=>x.id===id); if(i<0)return json(res,404,{error:'Request not found.'}); if(id===state.activeRequestId || state.queue[i].status==='starting')return json(res,409,{error:'The active show is tracked automatically and cannot be marked complete early.'}); const [done]=state.queue.splice(i,1); state.history.push({...done,status:'completed'}); persist(); processQueue(); return json(res,200,{ok:true,...publicStatus()}); }
+      return json(res,404,{error:'Not found'});
+    }
+    if (req.method==='GET') return serveStatic(req,res);
+    return json(res,404,{error:'Not found'});
+  } catch(e) { return json(res,400,{error:e.message||'Request could not be processed.'}); }
+});
+server.listen(PORT,'0.0.0.0',()=>{ console.log('\nBeck Family Christmas Guest Request System v0.3'); console.log(`On this Mac: http://localhost:${PORT}`); for(const list of Object.values(os.networkInterfaces()))for(const item of list||[])if(item.family==='IPv4'&&!item.internal)console.log(`On your home network: http://${item.address}:${PORT}`); console.log('\nIllumiBot guest-request playback integration is enabled when webhook tokens are configured.'); if(!ADMIN_PIN||!SESSION_SECRET)console.log('Set ADMIN_PIN and SESSION_SECRET in .env to enable owner dashboard.'); processQueue(); });

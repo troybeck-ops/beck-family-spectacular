@@ -1,0 +1,12 @@
+{
+  "name": "becks-family-spectacular",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Guest show request platform with IllumiBot integration, queue management, owner dashboard, and GPS geofencing.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
