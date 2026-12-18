@@ -158,7 +158,7 @@ function distanceMeters(aLat, aLon, bLat, bLon) {
 // A restart during the short trigger handshake is ambiguous; never fire it again automatically.
 for (const item of state.queue) { if (item.status === 'starting') { item.status = 'error'; item.error = 'Server restarted while the trigger was being sent. Check IllumiBot before retrying.'; } }
 function json(res, status, body, headers = {}) { res.writeHead(status, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'same-origin', ...headers }); res.end(JSON.stringify(body)); }
-function readBody(req) { return new Promise((resolve, reject) => { let s=''; req.on('data', c => { s += c; if (s.length > 32768) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
+function readBody(req, maxBytes = 32768) { return new Promise((resolve, reject) => { let s=''; req.on('data', c => { s += c; if (s.length > maxBytes) reject(new Error('Request too large')); }); req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Error('Invalid JSON')); } }); req.on('error', reject); }); }
 function clientIp(req) { return req.socket.remoteAddress || 'unknown'; } // Do not trust forwarded headers unless a trusted proxy is explicitly configured.
 function hash(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
 function cookieMap(req) { return Object.fromEntries((req.headers.cookie || '').split(';').map(x=>x.trim()).filter(Boolean).map(x=>{const i=x.indexOf('=');return [x.slice(0,i),decodeURIComponent(x.slice(i+1))];})); }
@@ -373,6 +373,17 @@ const server = http.createServer(async (req,res)=>{
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
+      if (req.method==='POST' && url.pathname==='/api/admin/artwork/upload') {
+        const body=await readBody(req,5*1024*1024),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64,/,'');
+        if(!['image/png','image/jpeg','image/webp'].includes(mime)||!encoded||!/^[A-Za-z0-9+/]+=*$/.test(encoded))return json(res,400,{error:'Upload a PNG, JPEG or WebP image.'});
+        const buffer=Buffer.from(encoded,'base64');
+        if(!buffer.length||buffer.length>3*1024*1024)return json(res,400,{error:'Artwork must be smaller than 3 MB.'});
+        const valid=(mime==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||(mime==='image/jpeg'&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)||(mime==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP');
+        if(!valid)return json(res,400,{error:'The uploaded file does not match its image type.'});
+        const ext=mime==='image/png'?'png':mime==='image/jpeg'?'jpg':'webp',filename='custom-'+crypto.randomUUID()+'.'+ext;
+        const artworkDir=path.join(PUBLIC,'artwork');fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
+        return json(res,201,{ok:true,artwork:'/artwork/'+filename});
+      }
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
       if (req.method==='POST' && url.pathname==='/api/admin/controllers/save') {
