@@ -51,8 +51,8 @@ printf 'Leave a token blank to configure it later; that show will not work until
 while true; do
   read -r -s -p 'Choose an owner dashboard PIN: ' ADMIN_PIN
   printf '\n'
-  if [[ -n "$ADMIN_PIN" ]]; then break; fi
-  printf 'The owner PIN cannot be blank.\n'
+  if [[ -n "$ADMIN_PIN" && "$ADMIN_PIN" != *[[:space:]]* && "$ADMIN_PIN" != *'='* ]]; then break; fi
+  printf 'Use a nonblank PIN without spaces or equals signs.\n'
 done
 
 read -r -p 'IllumiBot local IP address [10.0.0.174]: ' ILLUMIBOT_HOST
@@ -102,6 +102,10 @@ while IFS=$'\t' read -r SHOW_TITLE ENV_NAME; do
   TOKEN=''
   read -r -s -p "IllumiBot token for $SHOW_TITLE (blank to add later): " TOKEN
   printf '\n'
+  if [[ "$TOKEN" == *[[:space:]]* ]]; then
+    printf 'Token values cannot contain whitespace; this entry was left blank. Add the token manually to .env.\n'
+    TOKEN=''
+  fi
   printf '%s=%s\n' "$ENV_NAME" "$TOKEN" >> "$TEMP_ENV"
   if [[ -z "$TOKEN" ]]; then
     MISSING=$((MISSING + 1))
