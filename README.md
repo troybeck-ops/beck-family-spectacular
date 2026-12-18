@@ -19,15 +19,17 @@ Requirements: Node.js 18 or later and an IllumiBot controller reachable on the l
     cd beck-family-spectacular
     cp .env.example .env
 
-Edit .env: set a private ADMIN_PIN, generate a strong SESSION_SECRET (for example, openssl rand -hex 32), configure the IllumiBot host and add each individual trigger token. Then run:
+Edit .env: set a private ADMIN_PIN, generate a strong SESSION_SECRET with `openssl rand -hex 32`, configure ILLUMIBOT_HOST and ILLUMIBOT_PORT, and add the matching token for each show. Then run:
 
     npm start
 
 Open http://localhost:8787 on the host computer. The owner dashboard is at /owner.html.
 
-## Full documentation
+## Documentation
 
-See [Installation, Configuration & Deployment Guide](docs/INSTALLATION.md) for setup, IllumiBot configuration, GPS setup, Cloudflare Tunnel guidance, security notes and troubleshooting.
+- [First-time setup walkthrough](docs/FIRST_TIME_SETUP.md)
+- [Configuration reference](docs/CONFIGURATION.md)
+- [Installation, configuration and deployment guide](docs/INSTALLATION.md)
 
 ## Important notes
 
@@ -42,14 +44,10 @@ See [Installation, Configuration & Deployment Guide](docs/INSTALLATION.md) for s
     ├── config/
     │   └── shows.json
     ├── docs/
+    │   ├── CONFIGURATION.md
+    │   ├── FIRST_TIME_SETUP.md
     │   └── INSTALLATION.md
     ├── public/
-    │   ├── artwork/
-    │   ├── app.js
-    │   ├── index.html
-    │   ├── owner.html
-    │   ├── owner.js
-    │   └── styles.css
     ├── .env.example
     ├── .gitignore
     ├── LICENSE
