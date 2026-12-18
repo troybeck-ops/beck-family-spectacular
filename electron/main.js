@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, Menu, utilityProcess } = require('electron');
+const { app, BrowserWindow, dialog, Menu, utilityProcess, safeStorage } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -68,6 +68,20 @@ function waitForServer(port, child) {
 async function startLocalServer() {
   const userDataPath = app.getPath('userData');
   const { config, firstRun } = loadOrCreateDesktopConfig(userDataPath);
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Secure operating-system storage is unavailable. Beck Family Spectacular cannot safely open webhook credentials on this computer.');
+  }
+  if (!config.webhookVaultKeyEncrypted) {
+    config.webhookVaultKeyEncrypted = safeStorage.encryptString(crypto.randomBytes(32).toString('base64')).toString('base64');
+    saveDesktopConfig(config);
+  }
+  let webhookVaultKey;
+  try {
+    webhookVaultKey = safeStorage.decryptString(Buffer.from(config.webhookVaultKeyEncrypted, 'base64'));
+    if (Buffer.from(webhookVaultKey, 'base64').length !== 32) throw new Error('Invalid secure key length.');
+  } catch {
+    throw new Error('The operating-system protected webhook key could not be unlocked. No credential data was changed. Restore access to this computer account or a known-good backup.');
+  }
   const appPath = app.getAppPath();
   serverPort = await choosePort();
   serverProcess = utilityProcess.fork(path.join(appPath, 'server.js'), [], {
@@ -81,6 +95,7 @@ async function startLocalServer() {
       PLAYBACK_MODE: 'simulate',
       ADMIN_PIN: config.adminPin,
       SESSION_SECRET: config.sessionSecret,
+      WEBHOOK_VAULT_KEY: webhookVaultKey,
       TIME_ZONE: config.timeZone || 'America/Chicago'
     }
   });
