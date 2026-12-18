@@ -98,6 +98,64 @@ function navigateTo(page) {
   mainWindow.loadURL(localUrl(page));
 }
 
+function promptForExperience() {
+  if (!mainWindow) return;
+  const promptWindow = new BrowserWindow({
+    parent: mainWindow,
+    modal: true,
+    width: 440,
+    height: 230,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: 'Preview Experience',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  promptWindow.webContents.on('will-navigate', (event, url) => {
+    let parsed;
+    try { parsed = new URL(url); } catch { return; }
+    if (parsed.hostname !== 'preview.local') return;
+    event.preventDefault();
+    const experienceId = (parsed.searchParams.get('id') || '').trim();
+    if (/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(experienceId)) {
+      promptWindow.close();
+      navigateTo('/?experience=' + encodeURIComponent(experienceId));
+    }
+  });
+
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#f5f7fa;color:#172033;padding:24px}
+label{display:block;margin-bottom:8px;font-weight:600}
+input{box-sizing:border-box;width:100%;padding:10px;border:1px solid #aab4c3;border-radius:6px;font-size:14px}
+p{color:#596579;font-size:12px;margin:8px 0 18px}
+.actions{display:flex;justify-content:flex-end;gap:8px}
+button{padding:8px 14px;border:0;border-radius:6px;font-size:13px;cursor:pointer}
+.cancel{background:#e4e8ee}.submit{background:#175cd3;color:white}
+</style></head><body>
+<form id="previewForm">
+<label for="experienceId">Experience ID</label>
+<input id="experienceId" name="id" placeholder="halloween or birthday" autofocus required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}">
+<p>Enter the URL ID of the experience you want to preview.</p>
+<div class="actions"><button class="cancel" type="button" id="cancel">Cancel</button><button class="submit" type="submit">Preview</button></div>
+</form>
+<script>
+document.getElementById('cancel').addEventListener('click',()=>window.close());
+document.getElementById('previewForm').addEventListener('submit',event=>{
+ event.preventDefault();
+ const id=document.getElementById('experienceId').value.trim();
+ if(id) window.location.href='https://preview.local/?id='+encodeURIComponent(id);
+});
+</script></body></html>`;
+  promptWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+}
+
 function installAppMenu() {
   const template = [
     { label: app.name, submenu: [{ label: 'About Beck Family Spectacular', role: 'about' }, { type: 'separator' }, { label: 'Quit', role: 'quit' }] },
@@ -110,14 +168,7 @@ function installAppMenu() {
         {
           label: 'Preview Experience…',
           accelerator: 'CmdOrCtrl+3',
-          click: async () => {
-            if (!mainWindow) return;
-            try {
-              const entered = await mainWindow.webContents.executeJavaScript('window.prompt("Enter the experience URL ID to preview (for example: halloween or birthday):", "")');
-              const experienceId = String(entered || '').trim();
-              if (experienceId) navigateTo('/?experience=' + encodeURIComponent(experienceId));
-            } catch { navigateTo('/owner.html'); }
-          }
+          click: () => promptForExperience()
         }
       ]
     },
