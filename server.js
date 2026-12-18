@@ -103,7 +103,7 @@ function ownerExperienceList() {
     id:x.id,category:x.category || 'holiday',hosts:x.hosts || [],published:x.published !== false,availabilityMode:x.availabilityMode || 'legacy',availability:normalizeAvailability(x.availability),manualOpen:x.manualOpen === true,controllerId:x.controllerId || 'default',name:x.name,tagline:x.tagline,welcomeMessage:x.welcomeMessage,
     sectionTitle:x.sectionTitle,touchBanner:x.touchBanner,footerMessage:x.footerMessage,
     mascotLeft:x.mascotLeft,mascotRight:x.mascotRight,theme:x.theme || {},
-    shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv}))
+    shows:x.shows.map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork,webhookEnv})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork:(x.id!=='christmas' && artwork==='/artwork/show-1.webp')?'/artwork/default-show.svg':artwork,webhookEnv}))
   }));
 }
 function validateExperienceUpdate(body) {
@@ -133,7 +133,7 @@ function validateExperienceUpdate(body) {
     if (!title || title.length > 80) throw new Error('Each show needs a title of 1–80 characters.');
     if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600) throw new Error('Show duration must be between 1 and 3,600 seconds.');
     if (!/^WEBHOOK_[A-Z0-9_]{1,72}$/.test(webhookEnv)) throw new Error('Webhook mapping must be a WEBHOOK_ environment-variable name, not a token value.');
-    if (!/^\/artwork\/[a-zA-Z0-9._-]+\.(webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a file path under /artwork/.');
+    if (!/^\/artwork\/(?:[a-z0-9][a-z0-9-]{1,59}\/)?[a-zA-Z0-9._-]+\.(svg|webp|png|jpg|jpeg)$/.test(artwork)) throw new Error('Artwork must use a valid file path under /artwork/.');
     const durationLabel = Math.floor(durationSeconds / 60) + ':' + String(durationSeconds % 60).padStart(2,'0');
     const short = (value, max) => String(value || '').trim().slice(0,max);
     return { id,title,subtitle:short(show.subtitle,100),description:short(show.description,240),durationSeconds,durationLabel,artwork,webhookEnv };
@@ -199,7 +199,7 @@ function publicStatus(experience) {
   const active = state.queue.find(x => x.id === state.activeRequestId && (!experienceId || (x.experienceId || defaultExperience.id) === experienceId));
   return { testMode: process.env.PLAYBACK_MODE === 'simulate' && process.env.TEST_BYPASS_GEOFENCE === 'true', paused: state.paused, acceptingRequests: !state.paused && requestWindowOpen(experience), requestWindowOpen: requestWindowOpen(experience), geofenceEnabled: !!(geofence && Number.isFinite(geofence.latitude) && Number.isFinite(geofence.longitude)), geofenceRadiusFeet: geofenceRadiusFeet(), queue: visibleQueue, queueLength: visibleQueue.length, queueLimit: MAX_QUEUE, activeShow: active ? { id: active.id, title: active.title, estimatedEndAt: active.estimatedEndAt } : null, message: state.paused ? 'Guest requests are temporarily paused.' : requestWindowOpen(experience) ? (experience?.welcomeMessage || 'Pick a show and make a little magic!') : 'Guest requests are currently closed.' };
 }
-function safeShows(experience) { return (experience?.shows || []).map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork})); }
+function safeShows(experience) { return (experience?.shows || []).map(({id,title,subtitle,description,durationSeconds,durationLabel,artwork})=>({id,title,subtitle,description,durationSeconds,durationLabel,artwork:(experience?.id!=='christmas' && artwork==='/artwork/show-1.webp')?'/artwork/default-show.svg':artwork})); }
 
 let playbackTimer = null;
 let workerBusy = false;
@@ -378,15 +378,16 @@ const server = http.createServer(async (req,res)=>{
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
       if (req.method==='POST' && url.pathname==='/api/admin/artwork/upload') {
-        const body=await readBody(req,5*1024*1024),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64,/,'');
+        const body=await readBody(req,5*1024*1024),experienceId=String(body.experienceId||''),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64/, '');
+        if(!experiences.some(x=>x.id===experienceId&&!x.archived))return json(res,400,{error:'Choose a valid experience before uploading artwork.'});
         if(!['image/png','image/jpeg','image/webp'].includes(mime)||!encoded||!/^[A-Za-z0-9+/]+=*$/.test(encoded))return json(res,400,{error:'Upload a PNG, JPEG or WebP image.'});
         const buffer=Buffer.from(encoded,'base64');
         if(!buffer.length||buffer.length>3*1024*1024)return json(res,400,{error:'Artwork must be smaller than 3 MB.'});
         const valid=(mime==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||(mime==='image/jpeg'&&buffer[0]===255&&buffer[1]===216&&buffer[2]===255)||(mime==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP');
         if(!valid)return json(res,400,{error:'The uploaded file does not match its image type.'});
         const ext=mime==='image/png'?'png':mime==='image/jpeg'?'jpg':'webp',filename='custom-'+crypto.randomUUID()+'.'+ext;
-        const artworkDir=path.join(PUBLIC,'artwork');fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
-        return json(res,201,{ok:true,artwork:'/artwork/'+filename});
+        const artworkDir=path.join(PUBLIC,'artwork',experienceId);fs.mkdirSync(artworkDir,{recursive:true});fs.writeFileSync(path.join(artworkDir,filename),buffer,{mode:0o644});
+        return json(res,201,{ok:true,artwork:'/artwork/'+experienceId+'/'+filename});
       }
       if (req.method==='GET' && url.pathname==='/api/admin/experiences') return json(res,200,{experiences:ownerExperienceList(),archived:experiences.filter(x=>x.archived).map(x=>({id:x.id,name:x.name,tagline:x.tagline}))});
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});
