@@ -571,6 +571,26 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         delete portableFiles['webhook-credentials.json'];
         const checked = validatePortableFiles(opened.files);
         if (!checked.parsed['experiences.json'] || !checked.parsed['experience-settings.json'] || !checked.parsed['controllers.json']) throw new Error('Backup is missing required application settings.');
+        // Prepare every in-memory value before changing disk or the webhook vault.
+        const registry = checked.parsed['experiences.json'];
+        if (!Array.isArray(registry.experiences) || registry.experiences.length < 1) throw new Error('Backup must contain at least one experience.');
+        const nextExperiences = registry.experiences.map(saved => ({...saved}));
+        const nextDefaultExperienceId = registry.defaultExperience || nextExperiences[0].id;
+        const nextDefaultExperience = nextExperiences.find(item => item.id === nextDefaultExperienceId);
+        if (!nextDefaultExperience) throw new Error('Backup default experience does not exist in its experience registry.');
+        const nextExperienceSettings = checked.parsed['experience-settings.json'];
+        for (const experience of nextExperiences) {
+          const saved = nextExperienceSettings[experience.id];
+          if (!saved || typeof saved !== 'object' || Array.isArray(saved)) continue;
+          for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight']) {
+            if (typeof saved[key] === 'string') experience[key] = saved[key];
+          }
+          if (saved.theme && typeof saved.theme === 'object' && !Array.isArray(saved.theme)) experience.theme = { ...(experience.theme || {}), ...saved.theme };
+          if (Array.isArray(saved.shows)) experience.shows = saved.shows;
+        }
+        const nextState = checked.parsed['queue.json'] ? {...initialState(), ...checked.parsed['queue.json']} : initialState();
+        const nextControllers = checked.parsed['controllers.json'];
+        const nextGeofence = Object.prototype.hasOwnProperty.call(checked.parsed, 'geofence.json') ? checked.parsed['geofence.json'] : null;
         const oldVault = webhookVault;
         const oldVaultFile = fs.existsSync(WEBHOOK_VAULT_FILE) ? fs.readFileSync(WEBHOOK_VAULT_FILE) : null;
         try {
@@ -591,15 +611,13 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
           }
           throw error;
         }
-        if (checked.parsed['queue.json']) state = {...initialState(), ...checked.parsed['queue.json']};
-        if (checked.parsed['controllers.json']) controllers = checked.parsed['controllers.json'];
-        if (checked.parsed['geofence.json']) geofence = checked.parsed['geofence.json'];
-        const registry = checked.parsed['experiences.json'];
-        experiences.splice(0, experiences.length, ...registry.experiences.map(saved => ({...saved})));
-        experienceConfig.defaultExperience = registry.defaultExperience || experiences[0]?.id;
-        experienceSettings = checked.parsed['experience-settings.json'] || {};
-        applyExperienceSettings();
-        defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
+        state = nextState;
+        controllers = nextControllers;
+        geofence = nextGeofence;
+        experiences.splice(0, experiences.length, ...nextExperiences);
+        experienceConfig.defaultExperience = nextDefaultExperienceId;
+        experienceSettings = nextExperienceSettings;
+        defaultExperience = nextDefaultExperience;
         return json(res,200,{ok:true,restoredFiles:Object.keys(portableFiles).length + 1,restartRequired:false});
       }
       if (req.method==='POST' && url.pathname==='/api/admin/backup/export') {
