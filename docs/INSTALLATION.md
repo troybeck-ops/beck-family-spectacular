@@ -104,7 +104,7 @@ A request that is starting or playing is protected from removal or queue clearin
 
 ## Request window and limits
 
-By default, requests are accepted from 4:45 PM through 10:00 PM in the configured time zone. Set REQUESTS_ALWAYS_OPEN=true to bypass this window for testing or deliberate continuous operation.
+By default, requests are accepted from 4:45 PM through 10:00 PM in the configured time zone. The server also enforces a two-minute cooldown between requests from the same device. Set REQUESTS_ALWAYS_OPEN=true to bypass this window for testing or deliberate continuous operation.
 
 Defaults:
 - Queue limit: 10.
