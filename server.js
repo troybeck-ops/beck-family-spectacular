@@ -283,18 +283,22 @@ function serveStatic(req,res) {
   const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const file = path.resolve(PUBLIC, relative);
   if (!file.startsWith(PUBLIC + path.sep)) return json(res,403,{error:'Forbidden'});
-  fs.readFile(file,(err,data)=>{ if(err)return json(res,404,{error:'Not found'}); const ext=path.extname(file).toLowerCase(); const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png'}; res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"}); res.end(data); });
+  fs.readFile(file,(err,data)=>{ if(err)return json(res,404,{error:'Not found'}); const ext=path.extname(file).toLowerCase(); const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'}; res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"}); res.end(data); });
 }
 
 const rate = new Map();
 const loginAttempts = new Map();
 const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url,'http://localhost');
-  const experience = resolveExperience(req);
+  let experience = resolveExperience(req);
+  if (process.env.PLAYBACK_MODE === 'simulate' && url.searchParams.has('experience')) {
+    const preview = experiences.find(x=>x.id===url.searchParams.get('experience') && !x.archived);
+    if (preview) experience = preview;
+  }
   try {
     if (url.pathname === '/api/experiences' && req.method === 'GET') {
       const list = experiences.filter(x=>!x.archived && x.published !== false).map(x=>({id:x.id,name:x.name,tagline:x.tagline,hosts:x.hosts||[],theme:x.theme||{},availabilityMode:x.availabilityMode||'legacy'}));
-      return json(res,200,{experiences:list});
+      return json(res,200,{experiences:list,testMode:process.env.PLAYBACK_MODE==='simulate'});
     }
     if (url.pathname === '/experiences' && req.method === 'GET') { req.url='/experiences.html'; return serveStatic(req,res); }
     if (!experience && !url.pathname.startsWith('/api/admin/') && url.pathname !== '/owner.html' && url.pathname !== '/owner.js' && url.pathname !== '/experiences.html' && url.pathname !== '/experiences.js' && url.pathname !== '/styles.css' && !url.pathname.startsWith('/artwork/')) {
