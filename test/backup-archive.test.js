@@ -45,5 +45,5 @@ test('rejects malformed archive JSON cleanly', () => {
 });
 
 test('rejects a single Windows path separator', () => {
-  assert.equal(safeRelativePath('artwork\\\\secret.png'), false);
+  assert.equal(safeRelativePath('artwork\\secret.png'), false);
 });
