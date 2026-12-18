@@ -15,4 +15,6 @@ jobs:
       - run: node --check server.js
       - run: node --check public/owner.js
       - run: node --check public/app.js
+      - run: node --check public/experiences.js
+      - run: node --check lib/availability.js
       - run: npm test
