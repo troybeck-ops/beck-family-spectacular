@@ -5,6 +5,10 @@ const os = require('os');
 const crypto = require('crypto');
 const https = require('https');
 const { requestWindowOpen: availabilityWindowOpen, normalizeAvailability } = require('./lib/availability');
+const { createBackup, openBackup, MAX_ARCHIVE_BYTES } = require('./lib/backup-archive');
+const { validatePortableFiles, validateWebhookCredentials } = require('./lib/backup-data');
+const { applyBackupFiles } = require('./lib/backup-restore');
+const { effectivePlaybackMode, serverHost } = require('./lib/desktop-safety');
 
 const ROOT = __dirname, PUBLIC = path.join(ROOT, 'public');
 
@@ -21,7 +25,9 @@ function loadEnvFile() {
 loadEnvFile();
 const PORT = Number(process.env.PORT || 8787);
 const DESKTOP_MODE = process.env.DESKTOP_APP === 'true';
-const SERVER_HOST = DESKTOP_MODE ? '127.0.0.1' : '0.0.0.0';
+// Desktop builds are intentionally simulation-only until an explicit, separately reviewed live-activation flow exists.
+process.env.PLAYBACK_MODE = effectivePlaybackMode(DESKTOP_MODE, process.env.PLAYBACK_MODE);
+const SERVER_HOST = serverHost(DESKTOP_MODE);
 const DATA_DIR = process.env.APP_DATA_DIR ? path.resolve(process.env.APP_DATA_DIR) : path.join(ROOT, 'data');
 const USER_ARTWORK_DIR = path.join(DATA_DIR, 'artwork');
 const experienceConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'experiences.json'), 'utf8'));
@@ -30,7 +36,7 @@ const experiences = experienceConfig.experiences.map(item => ({
   ...item,
   shows: JSON.parse(fs.readFileSync(path.join(ROOT, item.showsFile), 'utf8'))
 }));
-const defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
+let defaultExperience = experiences.find(item => item.id === experienceConfig.defaultExperience) || experiences[0];
 function resolveExperience(req) {
   const hostname = String(req.headers.host || '').split(':')[0].toLowerCase();
   return experiences.find(item => (item.hosts || []).some(host => String(host).toLowerCase() === hostname)) || null;
@@ -69,22 +75,64 @@ const PLAYBACK_BUFFER_MS = Number(process.env.PLAYBACK_BUFFER_SECONDS || 15) * 1
 function initialState() { return { paused: false, queue: [], history: [], activeRequestId: null, createdAt: new Date().toISOString() }; }
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const WEBHOOK_VAULT_FILE = path.join(DATA_DIR, 'webhooks.enc');
-function webhookVaultKey() {
+let webhookVaultNeedsMigration = false;
+const OS_WEBHOOK_VAULT_KEY = process.env.WEBHOOK_VAULT_KEY || '';
+function legacyWebhookVaultKey() {
   return crypto.createHmac('sha256', SESSION_SECRET).update('beck-family-spectacular:webhook-vault:v1').digest();
+}
+function webhookVaultKey() {
+  if (DESKTOP_MODE) {
+    const key = Buffer.from(OS_WEBHOOK_VAULT_KEY, 'base64');
+    if (key.length !== 32) {
+      const error = new Error('OS-protected webhook storage is unavailable. Restart the desktop app after checking your operating-system keychain.');
+      error.code = 'WEBHOOK_OS_STORAGE_UNAVAILABLE';
+      throw error;
+    }
+    return key;
+  }
+  return legacyWebhookVaultKey();
 }
 function readWebhookVault() {
   if (!fs.existsSync(WEBHOOK_VAULT_FILE)) return {};
   const envelope = JSON.parse(fs.readFileSync(WEBHOOK_VAULT_FILE, 'utf8'));
   if (envelope.version !== 1) throw new Error('Unsupported webhook vault format.');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', webhookVaultKey(), Buffer.from(envelope.iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
-  const clear = Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+  const decrypt = key => {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(envelope.data, 'base64')), decipher.final()]);
+  };
+  let clear;
+  if (DESKTOP_MODE) {
+    try { clear = decrypt(webhookVaultKey()); }
+    catch (primaryError) {
+      // Existing installations used a SESSION_SECRET-derived key. Read it once, then migrate only after a verified decrypt.
+      clear = decrypt(legacyWebhookVaultKey());
+      const legacyBackup = WEBHOOK_VAULT_FILE + '.legacy-backup';
+      if (!fs.existsSync(legacyBackup)) fs.copyFileSync(WEBHOOK_VAULT_FILE, legacyBackup, fs.constants.COPYFILE_EXCL);
+      webhookVaultNeedsMigration = true;
+    }
+  } else clear = decrypt(webhookVaultKey());
   const value = JSON.parse(clear.toString('utf8'));
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 let webhookVault = {};
-try { webhookVault = readWebhookVault(); } catch (err) { console.error('Webhook vault could not be opened:', err.message); }
+let webhookVaultHealthy = true;
+try {
+  webhookVault = readWebhookVault();
+  if (webhookVaultNeedsMigration) persistWebhookVault();
+} catch (err) {
+  webhookVaultHealthy = false;
+  console.error('FATAL: webhook vault could not be opened. Credential changes are disabled to protect the existing vault:', err.message);
+}
+function assertWebhookVaultHealthy() {
+  if (!webhookVaultHealthy) {
+    const error = new Error('The encrypted webhook vault could not be opened. No credential changes are allowed because saving could destroy the existing credentials. Restore the original desktop configuration or a known-good backup first.');
+    error.code = 'WEBHOOK_VAULT_UNAVAILABLE';
+    throw error;
+  }
+}
 function persistWebhookVault() {
+  assertWebhookVaultHealthy();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', webhookVaultKey(), iv);
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(webhookVault), 'utf8'), cipher.final()]);
@@ -508,6 +556,100 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
     }
     if (url.pathname.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return json(res,401,{error:'Owner sign-in required.'});
+      if (req.method==='POST' && url.pathname==='/api/admin/backup/restore') {
+        assertWebhookVaultHealthy();
+        const body = await readBody(req, 36 * 1024 * 1024);
+        const password = String(body.password || '');
+        const encoded = String(body.archive || '');
+        if (!encoded || encoded.length > 34 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return json(res,400,{error:'Choose a valid Beck Family Spectacular backup file.'});
+        const archive = Buffer.from(encoded, 'base64');
+        if (archive.length > MAX_ARCHIVE_BYTES) return json(res,400,{error:'Backup file is larger than the 25 MB limit.'});
+        const opened = openBackup(archive, password);
+        if (!Object.prototype.hasOwnProperty.call(opened.files, 'webhook-credentials.json')) return json(res,400,{error:'This backup does not contain its encrypted webhook credential payload.'});
+        const credentialData = JSON.parse(opened.files['webhook-credentials.json'].toString('utf8'));
+        validateWebhookCredentials(credentialData);
+        const portableFiles = {...opened.files};
+        delete portableFiles['webhook-credentials.json'];
+        const checked = validatePortableFiles(opened.files);
+        if (!checked.parsed['experiences.json'] || !checked.parsed['experience-settings.json'] || !checked.parsed['controllers.json']) throw new Error('Backup is missing required application settings.');
+        // Prepare every in-memory value before changing disk or the webhook vault.
+        const registry = checked.parsed['experiences.json'];
+        if (!Array.isArray(registry.experiences) || registry.experiences.length < 1) throw new Error('Backup must contain at least one experience.');
+        const nextExperiences = registry.experiences.map(saved => ({...saved}));
+        const nextDefaultExperienceId = registry.defaultExperience || nextExperiences[0].id;
+        const nextDefaultExperience = nextExperiences.find(item => item.id === nextDefaultExperienceId);
+        if (!nextDefaultExperience) throw new Error('Backup default experience does not exist in its experience registry.');
+        const nextExperienceSettings = checked.parsed['experience-settings.json'];
+        for (const experience of nextExperiences) {
+          const saved = nextExperienceSettings[experience.id];
+          if (!saved || typeof saved !== 'object' || Array.isArray(saved)) continue;
+          for (const key of ['name','tagline','welcomeMessage','sectionTitle','touchBanner','footerMessage','mascotLeft','mascotRight']) {
+            if (typeof saved[key] === 'string') experience[key] = saved[key];
+          }
+          if (saved.theme && typeof saved.theme === 'object' && !Array.isArray(saved.theme)) experience.theme = { ...(experience.theme || {}), ...saved.theme };
+          if (Array.isArray(saved.shows)) experience.shows = saved.shows;
+        }
+        const nextState = checked.parsed['queue.json'] ? {...initialState(), ...checked.parsed['queue.json']} : initialState();
+        const nextControllers = checked.parsed['controllers.json'];
+        const nextGeofence = Object.prototype.hasOwnProperty.call(checked.parsed, 'geofence.json') ? checked.parsed['geofence.json'] : null;
+        const oldVault = webhookVault;
+        const oldVaultFile = fs.existsSync(WEBHOOK_VAULT_FILE) ? fs.readFileSync(WEBHOOK_VAULT_FILE) : null;
+        try {
+          webhookVault = credentialData;
+          persistWebhookVault();
+          applyBackupFiles(DATA_DIR, portableFiles);
+        } catch (error) {
+          webhookVault = oldVault;
+          try {
+            if (oldVaultFile) {
+              const rollbackTemp = WEBHOOK_VAULT_FILE + '.rollback';
+              fs.writeFileSync(rollbackTemp, oldVaultFile, {mode:0o600});
+              fs.renameSync(rollbackTemp, WEBHOOK_VAULT_FILE);
+            } else fs.rmSync(WEBHOOK_VAULT_FILE, {force:true});
+          } catch (rollbackError) {
+            webhookVaultHealthy = false;
+            throw new Error(error.message + ' The previous webhook vault could not be restored; credential changes have been disabled.');
+          }
+          throw error;
+        }
+        state = nextState;
+        controllers = nextControllers;
+        geofence = nextGeofence;
+        experiences.splice(0, experiences.length, ...nextExperiences);
+        experienceConfig.defaultExperience = nextDefaultExperienceId;
+        experienceSettings = nextExperienceSettings;
+        defaultExperience = nextDefaultExperience;
+        return json(res,200,{ok:true,restoredFiles:Object.keys(portableFiles).length + 1,restartRequired:false});
+      }
+      if (req.method==='POST' && url.pathname==='/api/admin/backup/export') {
+        assertWebhookVaultHealthy();
+        const body = await readBody(req, 4096);
+        const password = String(body.password || '');
+        const files = {
+          'queue.json':Buffer.from(JSON.stringify(state, null, 2)),
+          'experiences.json':Buffer.from(JSON.stringify({defaultExperience:experienceConfig.defaultExperience,experiences}, null, 2)),
+          'experience-settings.json':Buffer.from(JSON.stringify(experienceSettings, null, 2)),
+          'controllers.json':Buffer.from(JSON.stringify(controllers, null, 2)),
+          'geofence.json':Buffer.from(JSON.stringify(geofence, null, 2))
+        };
+        files['webhook-credentials.json'] = Buffer.from(JSON.stringify(webhookVault, null, 2));
+        if (fs.existsSync(USER_ARTWORK_DIR)) {
+          const walk = (dir, prefix='artwork') => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+              const full = path.join(dir, entry.name), relative = prefix + '/' + entry.name;
+              if (entry.isSymbolicLink()) throw new Error('Artwork backup cannot include symbolic links.');
+              if (entry.isDirectory()) walk(full, relative);
+              else if (entry.isFile() && /\\.(png|jpe?g|webp)$/i.test(entry.name)) files[relative] = fs.readFileSync(full);
+            }
+          };
+          walk(USER_ARTWORK_DIR);
+        }
+        const validated = validatePortableFiles(files);
+        validateWebhookCredentials(webhookVault);
+        const archive = createBackup(files, password, {app:'Beck Family Spectacular',version:1});
+        res.writeHead(200, {'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="beck-family-spectacular-backup.bfsbackup"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        return res.end(archive);
+      }
       if (req.method==='POST' && url.pathname==='/api/admin/artwork/upload') {
         const body=await readBody(req,5*1024*1024),experienceId=String(body.experienceId||''),mime=String(body.mime||''),encoded=String(body.data||'').replace(/^data:[^,]*;base64,/,'');
         if(!experiences.some(x=>x.id===experienceId&&!x.archived))return json(res,400,{error:'Choose a valid experience before uploading artwork.'});
@@ -531,13 +673,25 @@ main{max-width:520px;padding:40px 24px}h1{font-size:clamp(2rem,6vw,3rem);margin:
         const body=await readBody(req,16384), name=String(body.name||'').trim(), credential=String(body.credential||'').trim();
         if(!validWebhookEnvName(name))return json(res,400,{error:'Use a variable name beginning WEBHOOK_ with uppercase letters, numbers or underscores.'});
         if(!credential || credential.length>2048 || /[\\r\\n]/.test(credential))return json(res,400,{error:'Enter a valid webhook credential (maximum 2,048 characters, one line).'});
-        webhookVault[name]=credential;persistWebhookVault();
+        const previousCredential = webhookVault[name];
+        try {
+          assertWebhookVaultHealthy();
+          webhookVault[name]=credential;persistWebhookVault();
+        } catch (err) {
+          if (previousCredential === undefined) delete webhookVault[name]; else webhookVault[name] = previousCredential;
+          return json(res,503,{error:err.message,code:err.code||'WEBHOOK_VAULT_WRITE_FAILED'});
+        }
         return json(res,200,{ok:true,name,configured:true});
       }
       if (req.method==='POST' && url.pathname==='/api/admin/webhooks/delete') {
         const body=await readBody(req), name=String(body.name||'').trim();
         if(!validWebhookEnvName(name))return json(res,400,{error:'Invalid webhook variable name.'});
-        delete webhookVault[name];persistWebhookVault();
+        try {
+          assertWebhookVaultHealthy();
+          delete webhookVault[name];persistWebhookVault();
+        } catch (err) {
+          return json(res,503,{error:err.message,code:err.code||'WEBHOOK_VAULT_WRITE_FAILED'});
+        }
         return json(res,200,{ok:true,name,configured:!!String(process.env[name]||'').trim()});
       }
       if (req.method==='GET' && url.pathname==='/api/admin/controllers') return json(res,200,{controllers});

@@ -152,6 +152,36 @@ $('saveExperienceButton').onclick=async()=>{
  catch(e){$('editorMessage').textContent=e.message;}
  finally{button.disabled=false;}
 };
+$('exportBackupButton').onclick=async()=>{
+ const button=$('exportBackupButton'), password=$('backupPassword').value;
+ if(password.length<12){$('backupMessage').textContent='Use a backup password at least 12 characters long.';return;}
+ button.disabled=true;$('backupMessage').textContent='Preparing encrypted backup…';
+ try{
+  const response=await fetch('/api/admin/backup/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});
+  if(!response.ok){let message='Backup could not be created.';try{message=(await response.json()).error||message;}catch{}throw Error(message);}
+  const blob=await response.blob(), url=URL.createObjectURL(blob), link=document.createElement('a');
+  link.href=url;link.download='beck-family-spectacular-backup.bfsbackup';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+  $('backupMessage').textContent='Encrypted backup downloaded. Store it somewhere secure.';
+ }catch(error){$('backupMessage').textContent=error.message;}
+ finally{button.disabled=false;}
+};
+$('restoreBackupButton').onclick=async()=>{
+ const button=$('restoreBackupButton'), file=$('restoreBackupFile').files[0], password=$('backupPassword').value;
+ if(!file){$('backupMessage').textContent='Choose a backup file first.';return;}
+ if(password.length<12){$('backupMessage').textContent='Enter the password used when the backup was created.';return;}
+ if(file.size>25*1024*1024){$('backupMessage').textContent='Backup files must be 25 MB or smaller.';return;}
+ if(!confirm('Restore this backup? Saved experiences, settings, controllers, queue, artwork, and webhook credentials will be replaced. This computer’s administrator sign-in and encryption key will be preserved.'))return;
+ button.disabled=true;$('backupMessage').textContent='Checking backup and restoring…';
+ try{
+  const bytes=new Uint8Array(await file.arrayBuffer());let binary='';
+  for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));
+  const result=await api('/api/admin/backup/restore',{password,archive:btoa(binary)});
+  $('backupMessage').textContent='Restore completed. Refreshing dashboard…';
+  await loadExperiences();await loadWebhooks();await refresh();
+  $('backupMessage').textContent='Restore completed successfully. This computer’s administrator sign-in and OS-protected key were preserved.';
+ }catch(error){$('backupMessage').textContent=error.message;}
+ finally{button.disabled=false;}
+};
 $('loginForm').onsubmit=async e=>{e.preventDefault();$('loginError').textContent='';try{await api('/api/admin/login',{pin:$('pin').value});$('pin').value='';await refresh();await loadExperiences();await loadWebhooks();}catch(err){$('loginError').textContent=err.message;}};
 $('setGeofenceButton').onclick=async()=>{const b=$('setGeofenceButton');if(!navigator.geolocation){alert('Location services are not available in this browser.');return;}b.disabled=true;b.textContent='GETTING GPS LOCATION…';navigator.geolocation.getCurrentPosition(async pos=>{try{await api('/api/admin/geofence/set',{latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy});await refresh();alert('Home location saved.');}catch(e){alert(e.message);}finally{b.disabled=false;b.textContent='UPDATE HOME LOCATION';}},err=>{alert(err.code===1?'Please allow location access for this owner page.':'Could not get an accurate GPS location. Try again outdoors.');b.disabled=false;b.textContent='SET THIS DEVICE AS HOME LOCATION';},{enableHighAccuracy:true,timeout:20000,maximumAge:0});};
 $('saveGeofenceRadiusButton').onclick=async()=>{const b=$('saveGeofenceRadiusButton');b.disabled=true;try{const radiusFeet=Number($('geofenceRadiusFeet').value);const result=await api('/api/admin/geofence/radius',{radiusFeet});await refresh();alert('Guest request radius saved: '+result.geofenceRadiusFeet+' feet.');}catch(e){alert(e.message);}finally{b.disabled=false;}};
