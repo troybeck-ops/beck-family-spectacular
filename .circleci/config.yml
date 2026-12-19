@@ -21,16 +21,46 @@ jobs:
           name: Run automated tests
           command: npm test
       - run:
-          name: Build macOS installer without publishing
-          command: npm run desktop:mac -- --publish never
+          name: Build Apple Silicon installer without publishing
+          command: npm run desktop:mac -- --arm64 --publish never
       - store_artifacts:
           path: release
-          destination: macos-desktop-build
+          destination: macos-apple-silicon
+
+  macos-intel-desktop-build:
+    macos:
+      xcode: "16.4.0"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Install Node.js 20
+          command: |
+            brew install node@20
+            brew link --overwrite --force node@20
+            node --version
+            npm --version
+      - run:
+          name: Install dependencies
+          command: npm install --no-package-lock
+      - run:
+          name: Run automated tests
+          command: npm test
+      - run:
+          name: Build Intel installer without publishing
+          command: npm run desktop:mac -- --x64 --publish never
+      - store_artifacts:
+          path: release
+          destination: macos-intel
 
 workflows:
   macos-build:
     jobs:
       - macos-desktop-build:
+          filters:
+            branches:
+              only: hardening/security-backup-safeguards
+      - macos-intel-desktop-build:
           filters:
             branches:
               only: hardening/security-backup-safeguards
